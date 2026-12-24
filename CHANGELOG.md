@@ -8,6 +8,8 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-24
+
 - Added `require('picolsp').run_cart()` helper and `pico8_cmd` setup option to
   save the current buffer and launch the workspace cart in PICO-8
   (`pico8 -run <cart>`), with lazy.nvim keymap documentation.
@@ -33,5 +35,6 @@ for `1.0.0`.
   Markdown budget breakdown, commands, health check, lint quick fixes + save
   auto-fix, formatter integration with format on save, and version checks.
 
-[Unreleased]: https://github.com/asimmons91/picolsp.nvim/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/asimmons91/picolsp.nvim/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.5.1
 [0.5.0]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.5.0

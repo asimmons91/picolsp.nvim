@@ -97,7 +97,7 @@ t.test("compatibility checks for unparseable, no-common, and disabled modes", fu
   t.eq(notes[1].level, vim.log.levels.ERROR)
   t.contains(notes[1].msg, "0.4.0")
   t.contains(notes[1].msg, "0.5.0")
-  t.contains(notes[1].msg, "Neovim plugin 0.5.0")
+  t.contains(notes[1].msg, "Neovim plugin 0.5.1")
   t.contains(notes[1].msg, "standard LSP features remain available")
 
   notes = {}
@@ -178,7 +178,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
     end
     local data = f:read("*a")
     f:close()
-    return data:find("PicoLSP Neovim plugin 0.5.0", 1, true) ~= nil
+    return data:find("PicoLSP Neovim plugin 0.5.1", 1, true) ~= nil
   end, "log header")
   -- :PicoLSPBudget creates a Markdown scratch buffer with canonical content.
   local budget_buf, md = require("picolsp.commands").budget()
@@ -203,7 +203,7 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   end
   -- Info includes plugin/server/PICO-8/protocol versions.
   local lines = table.concat(pico.info_lines(), "\n")
-  t.contains(lines, "PicoLSP plugin version: 0.5.0")
+  t.contains(lines, "PicoLSP plugin version: 0.5.1")
   t.contains(lines, "Server version: 0.5.0")
   t.contains(lines, "Target PICO-8 version: 0.2.7")
   t.contains(lines, "plugin [1], server [1]")
@@ -350,7 +350,7 @@ t.test("real server integration: old server version disables custom features", f
   for _, n in ipairs(notifications) do
     if n.level == vim.log.levels.ERROR and n.msg:find("older than required minimum 0.5.0", 1, true) then
       t.contains(n.msg, "0.4.0")
-      t.contains(n.msg, "Neovim plugin 0.5.0")
+      t.contains(n.msg, "Neovim plugin 0.5.1")
       t.contains(n.msg, "standard LSP features remain available")
       found = true
       break

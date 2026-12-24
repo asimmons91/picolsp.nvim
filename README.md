@@ -11,7 +11,7 @@ built-in `vim.lsp.config()` / `vim.lsp.enable()` and has no dependency on
   downloaded from a verified GitHub Release (enabled by default)
 - For verified downloads: `curl` and `tar` (Linux/Darwin) or `unzip` (Windows)
 
-The plugin version is `0.5.0` and requires PicoLSP server `0.5.0` or newer
+The plugin version is `0.5.1` and requires PicoLSP server `0.5.0` or newer
 (older servers still enable standard LSP features with custom budget features
 disabled).
 

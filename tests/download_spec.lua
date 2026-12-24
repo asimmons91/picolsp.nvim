@@ -217,7 +217,7 @@ t.test("log header and server command construction", function()
   local ok, err = binary.append_log_header(log_path, config.resolve({}), deps)
   t.eq(ok, true, tostring(err))
   local data = read_file(log_path)
-  t.match(data, "PicoLSP Neovim plugin 0%.5%.0", "header plugin version")
+  t.match(data, "PicoLSP Neovim plugin 0%.5%.1", "header plugin version")
   t.match(data, "PICO%-8 0%.2%.7", "header pico8 version")
   -- Append second session header.
   binary.append_log_header(log_path, config.resolve({}), deps)
