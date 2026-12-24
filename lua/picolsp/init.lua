@@ -895,6 +895,90 @@ function M.update_server()
   return path
 end
 
+local function normalize_cart_path(path)
+  if type(path) ~= "string" or path == "" or path:match("^%a[%w+.-]*://") then
+    return nil
+  end
+  return vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+end
+
+local function nearest_workspace_cart(start_dir)
+  local found = vim.fs.find(function(name)
+    return name:lower():match("%.p8$") ~= nil
+  end, { upward = true, path = start_dir, type = "file" })
+  if found and found[1] then
+    return normalize_cart_path(found[1])
+  end
+  return nil
+end
+
+--- Resolve the current/nearest workspace cart for `run_cart()`.
+function M.find_cart(bufnr)
+  local name = vim.api.nvim_buf_get_name(bufnr or 0)
+  if type(name) == "string" and name ~= "" then
+    if name:lower():match("%.p8$") then
+      return normalize_cart_path(name)
+    end
+    local dir = vim.fs.dirname(name)
+    if dir and dir ~= "" then
+      local cart = nearest_workspace_cart(dir)
+      if cart then
+        return cart
+      end
+    end
+  end
+  return nearest_workspace_cart(vim.fn.getcwd())
+end
+
+--- Save the current buffer and launch the workspace cart in PICO-8.
+-- Uses the current `.p8` buffer or the nearest `.p8` cart upward from the
+-- current file; returns the cart path on success or nil, err on failure.
+function M.run_cart(opts)
+  opts = opts or {}
+  if type(opts) ~= "table" then
+    error("picolsp.run_cart expected an options table")
+  end
+  local cart = normalize_cart_path(opts.cart) or M.find_cart(opts.bufnr)
+  if not cart then
+    local message = "no .p8 cart found in the current workspace"
+    notify_warn(message)
+    return nil, message
+  end
+
+  if opts.save ~= false then
+    local bufnr = vim.api.nvim_get_current_buf()
+    local name = vim.api.nvim_buf_get_name(bufnr)
+    if name ~= "" and vim.bo[bufnr].modified and vim.bo[bufnr].modifiable then
+      local ok, err = pcall(vim.cmd, "silent write")
+      if not ok then
+        local message = "could not save current buffer before launch: " .. tostring(err)
+        notify_error(message)
+        return nil, message
+      end
+    end
+  end
+
+  local pico8 = opts.pico8_cmd or state.opts.pico8_cmd or vim.env.PICO8 or "pico8"
+  if type(pico8) ~= "string" or pico8 == "" then
+    local message = "PICO-8 executable is not configured (set pico8_cmd or $PICO8)"
+    notify_error(message)
+    return nil, message
+  end
+
+  local jobstart = state.deps and state.deps.jobstart or vim.fn.jobstart
+  local ok, job = pcall(jobstart, { pico8, "-run", cart }, { detach = true })
+  if not ok or type(job) ~= "number" or job <= 0 then
+    local message = string.format(
+      "could not launch PICO-8 (%s); set pico8_cmd or $PICO8 to your PICO-8 executable",
+      tostring(pico8)
+    )
+    notify_error(message)
+    return nil, message
+  end
+
+  return cart
+end
+
 --- Structured version information lines for :PicoLSPInfo.
 function M.info_lines()
   local lines = {

@@ -15,13 +15,24 @@ t.test("config defaults and resolution", function()
   t.eq(opts.server_log_level, "warn")
   t.eq(opts.statusline.enabled, true)
   t.eq(opts.statusline.format, nil)
-  local merged = config.resolve({ lua_attachment = "never", auto_download = false, format_on_save = false, fix_on_save = false, statusline = { enabled = false } })
+  t.eq(opts.pico8_cmd, nil)
+  local merged = config.resolve({
+    lua_attachment = "never",
+    auto_download = false,
+    pico8_cmd = "/opt/pico8",
+    format_on_save = false,
+    fix_on_save = false,
+    statusline = { enabled = false },
+  })
   t.eq(merged.lua_attachment, "never")
   t.eq(merged.auto_download, false)
+  t.eq(merged.pico8_cmd, "/opt/pico8")
   t.eq(merged.format_on_save, false)
   t.eq(merged.fix_on_save, false)
   t.eq(merged.statusline.enabled, false)
   t.ok(pcall(config.resolve, { auto_download = "yes" }) == false)
+  t.ok(pcall(config.resolve, { pico8_cmd = "" }) == false)
+  t.ok(pcall(config.resolve, { pico8_cmd = 1 }) == false)
   t.ok(pcall(config.resolve, { format_on_save = "yes" }) == false)
   t.ok(pcall(config.resolve, { fix_on_save = "yes" }) == false)
   t.ok(pcall(config.resolve, { lua_attachment = "bogus" }) == false)

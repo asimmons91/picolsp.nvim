@@ -35,6 +35,7 @@ return {
   opts = {
     -- auto_download = true,     -- default: fetch verified server if missing
     -- cmd = '/absolute/path/to/picolsp', -- use a local server instead
+    -- pico8_cmd = '/path/to/pico8',       -- PICO-8 executable for run_cart()
     -- server_version = '0.5.0',  -- pinned release version
     -- lua_attachment = 'auto',   -- auto | always | never
     -- format_on_save = true,     -- format attached buffers before write
@@ -135,6 +136,7 @@ return {
       { '<leader>cpl', '<cmd>PicoLSPLog<cr>', desc = 'PICO-8 server log' },
       { '<leader>cpr', '<cmd>PicoLSPRestart<cr>', desc = 'PICO-8 restart server' },
       { '<leader>cpf', '<cmd>lua vim.lsp.buf.format({ async = false })<cr>', desc = 'PICO-8 format buffer' },
+      { '<leader>cpR', function() require('picolsp').run_cart() end, desc = 'PICO-8 run workspace cart' },
     },
   },
 }
@@ -241,6 +243,49 @@ Suggested mappings:
 vim.keymap.set('n', '<leader>pr', '<cmd>PicoLSPRestart<cr>', { desc = 'PicoLSP restart' })
 vim.keymap.set('n', '<leader>pb', '<cmd>PicoLSPBudget<cr>', { desc = 'PicoLSP budget breakdown' })
 vim.keymap.set('n', '<leader>pl', '<cmd>PicoLSPLog<cr>', { desc = 'PicoLSP log' })
+```
+
+## Run the workspace cart in PICO-8
+
+The plugin exposes a helper for launching PICO-8 without installing a default
+keymap:
+
+```lua
+require('picolsp').run_cart()
+```
+
+- It uses the current `.p8` buffer, or searches upward for the nearest `.p8`
+  cart when invoked from an included `.lua` or nested workspace file.
+- By default it saves the current modified buffer first (so PicoLSP save hooks
+  run and PICO-8 reads the latest code), then launches
+  `pico8 -run <cart>` detached.
+- The PICO-8 executable comes from `pico8_cmd` in `setup()`, `$PICO8`, or
+  `pico8` on `PATH`, in that order.
+- Optional per-call overrides: `run_cart({ save = false })`,
+  `run_cart({ cart = '/path/to/main.p8' })`, and
+  `run_cart({ pico8_cmd = '/path/to/pico8' })`.
+- It returns the resolved cart path on success, or `nil, err` on failure
+  (also notifying with the error).
+
+Wire up a lazy.nvim keymap in your plugin spec:
+
+```lua
+return {
+  'asimmons91/picolsp.nvim',
+  main = 'picolsp',
+  ft = { 'pico8', 'pico8-lua' },
+  opts = {
+    -- Optional; otherwise uses $PICO8 or pico8 on PATH.
+    -- pico8_cmd = '/path/to/pico8',
+  },
+  keys = {
+    {
+      '<leader>cpR',
+      function() require('picolsp').run_cart() end,
+      desc = 'PICO-8: run workspace cart',
+    },
+  },
+}
 ```
 
 ## Linting, quick fixes, and fix/format on save

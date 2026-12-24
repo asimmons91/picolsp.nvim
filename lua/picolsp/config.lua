@@ -9,6 +9,7 @@ M.TARGET_PICO8_VERSION = "0.2.7"
 
 M.defaults = {
   cmd = nil,
+  pico8_cmd = nil,
   settings = {},
   auto_download = true,
   server_version = M.PINNED_SERVER_VERSION,
@@ -63,6 +64,12 @@ function M.resolve(opts)
       error("picolsp.setup: cmd must be a non-empty string path")
     end
     out.cmd = opts.cmd
+  end
+  if opts.pico8_cmd ~= nil then
+    if not is_string(opts.pico8_cmd) or opts.pico8_cmd == "" then
+      error("picolsp.setup: pico8_cmd must be a non-empty string path")
+    end
+    out.pico8_cmd = opts.pico8_cmd
   end
   if opts.settings ~= nil then
     if type(opts.settings) ~= "table" then

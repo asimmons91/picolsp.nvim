@@ -8,6 +8,10 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+- Added `require('picolsp').run_cart()` helper and `pico8_cmd` setup option to
+  save the current buffer and launch the workspace cart in PICO-8
+  (`pico8 -run <cart>`), with lazy.nvim keymap documentation.
+
 ## [0.5.0] - 2026-12-24
 
 - Extracted the Neovim plugin from the PicoLSP monorepo into the standalone
