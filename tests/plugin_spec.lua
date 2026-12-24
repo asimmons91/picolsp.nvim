@@ -23,6 +23,13 @@ local function make_buffer(name, lines)
   return buf
 end
 
+-- Unit tests use stub server executables and manually invoke on_attach; keep
+-- LSP auto-attach disabled so stale stub clients cannot leak into later tests.
+local function setup_unit(opts)
+  require("picolsp").setup(opts)
+  vim.lsp.enable("picolsp", false)
+end
+
 t.test("repeated setup replaces stale settings and capabilities", function()
   local pico = require("picolsp")
   local dir = vim.fn.tempname()
@@ -30,7 +37,7 @@ t.test("repeated setup replaces stale settings and capabilities", function()
   local exe = dir .. "/picolsp"
   write_file(exe, "#!/bin/sh\nexit 0\n")
   vim.uv.fs_chmod(exe, 493)
-  pico.setup({
+  setup_unit({
     cmd = exe,
     log_file = dir .. "/log/picolsp.log",
     settings = { budget = { warningThreshold = 95 } },
@@ -38,7 +45,7 @@ t.test("repeated setup replaces stale settings and capabilities", function()
   local first = vim.lsp.config["picolsp"]
   t.eq(first.settings.picolsp.budget.warningThreshold, 95)
   t.ok(first.capabilities.experimental.picolsp ~= nil, "budget capability advertised")
-  pico.setup({
+  setup_unit({
     cmd = exe,
     log_file = dir .. "/log/picolsp.log",
     settings = { experimental = { budgetNotifications = false }, budget = {} },
@@ -48,7 +55,7 @@ t.test("repeated setup replaces stale settings and capabilities", function()
   t.eq(second.settings.picolsp.experimental.budgetNotifications, false)
   t.eq(second.capabilities.experimental.picolsp, nil, "old capability removed on setup")
   -- Restore defaults for following tests.
-  pico.setup({ cmd = exe, log_file = dir .. "/log/picolsp.log" })
+  setup_unit({ cmd = exe, log_file = dir .. "/log/picolsp.log" })
 end)
 
 t.test("root_dir_for falls back to buffer directory for new pico8 buffers", function()
@@ -73,7 +80,7 @@ t.test("save hook preserves user BufWrite and FileWrite autocmds", function()
   local exe = dir .. "/picolsp"
   write_file(exe, "#!/bin/sh\nexit 0\n")
   vim.uv.fs_chmod(exe, 493)
-  pico.setup({ cmd = exe, log_file = dir .. "/picolsp.log" })
+  setup_unit({ cmd = exe, log_file = dir .. "/picolsp.log" })
   local path = dir .. "/game.p8"
   local buf = make_buffer(path, { "x=1", "y=2" })
   vim.bo[buf].filetype = "pico8"
@@ -127,7 +134,7 @@ t.test("save hook does not re-enter another BufWriteCmd handler", function()
   local exe = dir .. "/picolsp"
   write_file(exe, "#!/bin/sh\nexit 0\n")
   vim.uv.fs_chmod(exe, 493)
-  pico.setup({ cmd = exe, log_file = dir .. "/picolsp.log" })
+  setup_unit({ cmd = exe, log_file = dir .. "/picolsp.log" })
   local path = dir .. "/game.p8"
   local buf = make_buffer(path, { "x=1" })
   vim.bo[buf].filetype = "pico8"

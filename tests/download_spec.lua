@@ -19,6 +19,10 @@ local function read_file(path)
   return data
 end
 
+local function sha256(data)
+  return require("picolsp.sha256").hex(data)
+end
+
 local function make_tar_gz(dir, archive, files)
   local stage = dir .. "/stage"
   vim.fn.mkdir(stage, "p")
@@ -261,8 +265,8 @@ t.test("download install success, checksums, swap, and cleanup", function()
   local binary_data = "fake-picolsp-binary-v1"
   make_tar_gz(fixture, archive, { picolsp = binary_data, LICENSE = "MIT" })
   local archive_bytes = assert(read_file(archive))
-  local archive_hash = vim.fn.sha256(archive_bytes)
-  local binary_hash = vim.fn.sha256(binary_data)
+  local archive_hash = sha256(archive_bytes)
+  local binary_hash = sha256(binary_data)
   local checksums = string.format(
     "%s  picolsp_0.5.0_linux_amd64.tar.gz\n%s  picolsp\n",
     archive_hash,
@@ -331,7 +335,7 @@ t.test("download install success, checksums, swap, and cleanup", function()
   local binary_v2 = "fake-picolsp-binary-v2"
   local archive_v2 = fixture .. "/v2.tar.gz"
   make_tar_gz(fixture, archive_v2, { picolsp = binary_v2 })
-  local archive_v2_hash = vim.fn.sha256(assert(read_file(archive_v2)))
+  local archive_v2_hash = sha256(assert(read_file(archive_v2)))
   write_file(fixture .. "/checksums_v2.txt", string.format("%s  picolsp_0.5.0_linux_amd64.tar.gz\n", archive_v2_hash))
   local old_files = files
   files = {
@@ -423,7 +427,7 @@ t.test("download windows zip extraction mapping", function()
   else
     write_file(archive, "not a real zip")
   end
-  local archive_hash = vim.fn.sha256(assert(read_file(archive)))
+  local archive_hash = sha256(assert(read_file(archive)))
   write_file(
     fixture .. "/checksums.txt",
     string.format("%s  picolsp_0.5.0_windows_amd64.zip\n", archive_hash)

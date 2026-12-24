@@ -1,5 +1,6 @@
 local t = require("tests.harness")
 require("tests.config_spec")
+require("tests.sha256_spec")
 require("tests.download_spec")
 require("tests.statusline_spec")
 require("tests.filetype_spec")

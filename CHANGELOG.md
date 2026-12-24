@@ -17,6 +17,9 @@ for `1.0.0`.
   the plugin cache.
 - Updated `:checkhealth picolsp` to report an uncached server binary without
   starting a network download.
+- Added a pure-Lua SHA-256 fallback for Neovim 0.11, where `vim.fn.sha256()`
+  rejects binary strings containing NUL bytes, so verified server downloads
+  work on Neovim 0.11.
 - Added standalone installation, lazy.nvim/LazyVim, download security, usage,
   testing, and configuration documentation.
 - Requires Neovim 0.11+ and PicoLSP server 0.5.0+; pins server 0.5.0 and

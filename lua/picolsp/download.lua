@@ -1,5 +1,6 @@
 -- Verified release download/extraction for the Neovim plugin.
 local config = require("picolsp.config")
+local sha256_lua = require("picolsp.sha256")
 
 local M = {}
 
@@ -104,7 +105,12 @@ local function default_deps()
       return true
     end,
     sha256 = function(data)
-      return vim.fn.sha256(data):lower()
+      local ok, digest = pcall(vim.fn.sha256, data)
+      if ok and type(digest) == "string" and #digest == 64 then
+        return digest:lower()
+      end
+      -- Neovim 0.11 raises for strings containing NUL bytes.
+      return sha256_lua.hex(data)
     end,
     chmod = function(path, mode)
       local ok, err = uv.fs_chmod(path, mode)
