@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: ["v0.11.7", "v0.12.7", "v0.13.0"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: rhysd/action-setup-vim@v1.6.2
+        with:
+          version: ${{ matrix.neovim }}
+          neovim: true
+      - name: Download test server binaries
+        run: ./scripts/download-test-servers.sh
+      - name: Run headless tests
+        env:
+          PICOLSP_TEST_SERVER: ${{ github.workspace }}/test-bin/current/picolsp
+          PICOLSP_TEST_OLD_SERVER: ${{ github.workspace }}/test-bin/old/picolsp
+        run: nvim --headless -u tests/minimal_init.lua

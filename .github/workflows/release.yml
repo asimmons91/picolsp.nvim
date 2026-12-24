@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: rhysd/action-setup-vim@v1.6.2
+        with:
+          version: v0.13.0
+          neovim: true
+      - name: Validate tag and resolve pinned version
+        id: versions
+        shell: bash
+        run: |
+          set -eu
+          tag_version="${GITHUB_REF_NAME#v}"
+          plugin_version="$(sed -n 's/^M.PLUGIN_VERSION = "\(.*\)"$/\1/p' lua/picolsp/config.lua)"
+          pinned="$(sed -n 's/^M.PINNED_SERVER_VERSION = "\(.*\)"$/\1/p' lua/picolsp/config.lua)"
+          if [ -z "$plugin_version" ]; then
+            echo "could not read PLUGIN_VERSION" >&2
+            exit 1
+          fi
+          if [ "$tag_version" != "$plugin_version" ]; then
+            echo "tag version $tag_version does not match PLUGIN_VERSION $plugin_version" >&2
+            exit 1
+          fi
+          if [ -z "$pinned" ]; then
+            echo "could not read PINNED_SERVER_VERSION" >&2
+            exit 1
+          fi
+          echo "plugin_version=${plugin_version}" >> "$GITHUB_OUTPUT"
+          echo "pinned_server_version=${pinned}" >> "$GITHUB_OUTPUT"
+      - name: Download test server binaries
+        run: ./scripts/download-test-servers.sh
+      - name: Run headless tests
+        env:
+          PICOLSP_TEST_SERVER: ${{ github.workspace }}/test-bin/current/picolsp
+          PICOLSP_TEST_OLD_SERVER: ${{ github.workspace }}/test-bin/old/picolsp
+        run: nvim --headless -u tests/minimal_init.lua
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLUGIN_VERSION: ${{ steps.versions.outputs.plugin_version }}
+          PINNED_SERVER_VERSION: ${{ steps.versions.outputs.pinned_server_version }}
+        shell: bash
+        run: |
+          set -eu
+          cat > release-notes.md <<NOTES
+          **PicoLSP Neovim plugin ${PLUGIN_VERSION}** — targeted PICO-8 version: **0.2.7**.
+
+          Pinned server version: **${PINNED_SERVER_VERSION}**. Budget protocol version: **1**.
+
+          ## Installation
+
+          Install as a lazy.nvim plugin from this release tag:
+
+          \`\`\`lua
+          {
+            'asimmons91/picolsp.nvim',
+            main = 'picolsp',
+            ft = { 'pico8', 'pico8-lua' },
+            opts = {},
+          }
+          \`\`\`
+
+          Requires Neovim 0.11+. By default the plugin downloads and checksum-verifies the pinned PicoLSP server release when no local server binary is found; set \`cmd\` or put \`picolsp\` on \`PATH\` to use a local server, or set \`auto_download = false\` to disable downloads. See the repository README for configuration, commands, statusline snippets, and verification details.
+
+          Support is hobby/best-effort for the current plugin/server release and latest stable PICO-8 version only.
+          NOTES
+          prerelease_args=""
+          if printf '%s' "$PLUGIN_VERSION" | grep -q '-'; then prerelease_args="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" \
+            --title "PICO-8 Neovim plugin v${PLUGIN_VERSION}" \
+            --notes-file release-notes.md \
+            $prerelease_args

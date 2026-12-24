@@ -1,0 +1,6 @@
+[tools]
+neovim = "0.13.0"
+
+[tasks.test]
+description = "Run headless unit and real-server integration tests"
+run = "nvim --headless -u tests/minimal_init.lua"

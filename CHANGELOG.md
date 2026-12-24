@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to the PicoLSP Neovim plugin are documented here. This
+project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Versions remain in
+the `0.x` series until the maintainer explicitly declares the project ready
+for `1.0.0`.
+
+## [Unreleased]
+
+## [0.5.0] - 2026-12-24
+
+- Extracted the Neovim plugin from the PicoLSP monorepo into the standalone
+  `asimmons91/picolsp.nvim` repository with a root lazy.nvim-compatible layout.
+- Enabled verified server auto-download by default (`auto_download = true`);
+  set `auto_download = false` to require a server on `PATH`, via `cmd`, or in
+  the plugin cache.
+- Updated `:checkhealth picolsp` to report an uncached server binary without
+  starting a network download.
+- Added standalone installation, lazy.nvim/LazyVim, download security, usage,
+  testing, and configuration documentation.
+- Requires Neovim 0.11+ and PicoLSP server 0.5.0+; pins server 0.5.0 and
+  budget protocol version 1 for custom budget features.
+- Includes the existing plugin feature set: filetype detection and LuaLS
+  coexistence, verified server downloads/`:PicoLSPUpdate`, statusline and
+  Markdown budget breakdown, commands, health check, lint quick fixes + save
+  auto-fix, formatter integration with format on save, and version checks.
+
+[Unreleased]: https://github.com/asimmons91/picolsp.nvim/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.5.0
