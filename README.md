@@ -40,6 +40,7 @@ return {
     -- lua_attachment = 'auto',   -- auto | always | never
     -- format_on_save = true,     -- format attached buffers before write
     -- fix_on_save = true,        -- apply safe lint auto-fixes before formatting
+    -- smart_enter = true,        -- smart Enter/indent for PICO-8 buffers
     settings = {
       -- Mirrors the server's picolsp settings section; .picolsp.json remains
       -- the repo-shared configuration.
@@ -357,6 +358,41 @@ require('picolsp').setup({
   },
 })
 ```
+
+## Smart Enter and PICO-8 indentation
+
+`smart_enter = true` (default) installs a buffer-local `<CR>` mapping for
+`pico8` and `pico8-lua` buffers and a PICO-8-aware `indentexpr`. Plain `lua`
+buffers keep their normal editing behavior, and an existing user buffer-local
+`<CR>` mapping is not overwritten.
+
+- Standard block openers (`function`, `if ... then`/`if ... do`, `for`,
+  `while`, standalone `do`) insert an indented body line plus matching `end`;
+  `repeat` inserts an indented body and `until`. `elseif`/`else` clauses indent
+  their body without adding a duplicate closer, and standard openers with an
+  inline body only add the indented line.
+- PICO-8 shorthand `if (cond) stmt` / `while (cond) stmt` lines remain
+  single-line constructs: Enter keeps the same indentation and never inserts
+  `end` or increases indentation. `then`/`do` inside strings or comments is
+  ignored, and `if (x)` without a body or `then`/`do` is not converted.
+- The edit is one undo step, uses the buffer's `shiftwidth`/`expandtab`
+  settings, preserves line endings, and puts the cursor at the end of the body
+  indentation. Completion popups, active snippets, non-empty selections,
+  multi-cursors, mid-line cursors, cart headers/non-code sections, `#include`
+  lines, `-->8` markers, and multi-line long strings/comments use normal Enter.
+- The client advertises the optional `picolsp.editing` capability
+  independently of the budget protocol. When the server advertises
+  `picolsp/enter`, the plugin validates the response and applies it atomically;
+  a valid `status: "pass"` uses normal Enter. Missing capability, older
+  servers, request errors/timeouts (100 ms), stale document versions, or
+  malformed responses silently fall back to the local classifier. No per-Enter
+  error notifications are shown.
+- `smart_enter = false` removes the `<CR>` mapping but keeps the PICO-8
+  `indentexpr`/`indentkeys` active for correct shorthand indentation.
+
+PICO-8-aware indentation is also installed for `pico8`/`pico8-lua` buffers
+when `smart_enter = false`; the normal Enter after a shorthand line stays at
+the same indentation instead of inheriting Lua's block-opener indentation.
 
 ## Statusline and budget snapshots
 

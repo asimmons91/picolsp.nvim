@@ -5,6 +5,7 @@ require("tests.download_spec")
 require("tests.statusline_spec")
 require("tests.filetype_spec")
 require("tests.run_cart_spec")
+require("tests.enter_spec")
 require("tests.plugin_spec")
 local has_current = vim.env.PICOLSP_TEST_SERVER and vim.env.PICOLSP_TEST_SERVER ~= ""
 local has_old = vim.env.PICOLSP_TEST_OLD_SERVER and vim.env.PICOLSP_TEST_OLD_SERVER ~= ""

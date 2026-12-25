@@ -5,6 +5,7 @@ local download = require("picolsp.download")
 local filetype = require("picolsp.filetype")
 local statusline = require("picolsp.statusline")
 local uri_util = require("picolsp.uri")
+local enter = require("picolsp.enter")
 
 local existing = package.loaded["picolsp"] or package.loaded["picolsp.init"]
 if type(existing) == "table" and existing._state then
@@ -88,13 +89,19 @@ local function root_dir_for(bufnr, on_dir)
 end
 
 local function client_capabilities(opts)
-  local caps = { experimental = {} }
-  if config.budget_protocol_enabled(opts) then
-    caps.experimental.picolsp = {
-      budget = {
-        versions = vim.deepcopy(config.SUPPORTED_BUDGET_PROTOCOL_VERSIONS),
-        notifications = true,
+  local caps = {
+    experimental = {
+      picolsp = {
+        editing = {
+          versions = vim.deepcopy(config.SUPPORTED_EDITING_PROTOCOL_VERSIONS),
+        },
       },
+    },
+  }
+  if config.budget_protocol_enabled(opts) then
+    caps.experimental.picolsp.budget = {
+      versions = vim.deepcopy(config.SUPPORTED_BUDGET_PROTOCOL_VERSIONS),
+      notifications = true,
     }
   end
   return caps
@@ -159,6 +166,27 @@ local function server_budget_versions(init_result)
     if type(v) == "number" then
       out[#out + 1] = v
     end
+  end
+  return out
+end
+
+local function server_editing_versions(init_result)
+  local exp = init_result and init_result.capabilities and init_result.capabilities.experimental
+  if type(exp) ~= "table" then
+    return nil
+  end
+  local p = exp.picolsp
+  if type(p) ~= "table" or type(p.editing) ~= "table" or type(p.editing.versions) ~= "table" then
+    return nil
+  end
+  local out = {}
+  local seen = {}
+  for _, v in ipairs(p.editing.versions) do
+    if type(v) ~= "number" or v <= 0 or v % 1 ~= 0 or seen[v] then
+      return nil
+    end
+    seen[v] = true
+    out[#out + 1] = v
   end
   return out
 end
@@ -251,6 +279,7 @@ local function on_init(client, init_result)
   state.client_info[client.id] = {
     server_version = raw_version,
     budget_versions = server_budget_versions(init_result) or {},
+    editing_versions = server_editing_versions(init_result) or {},
   }
   local compat
   if not config.budget_protocol_enabled(state.opts) then
@@ -689,8 +718,211 @@ install_format_autocmd = function(bufnr)
   })
 end
 
+local ENTER_TIMEOUT_MS = 100
+local SMART_ENTER_DESC = "PicoLSP smart enter"
+
+local function client_editing_supported(client)
+  if not client then
+    return false
+  end
+  local info = state.client_info[client.id]
+  if not info or type(info.editing_versions) ~= "table" then
+    return false
+  end
+  for _, v in ipairs(info.editing_versions) do
+    if v == 1 then
+      return true
+    end
+  end
+  return false
+end
+
+local function cursor_at_end_of_line(bufnr)
+  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local line = vim.api.nvim_buf_get_lines(bufnr, row - 1, row, false)[1] or ""
+  if col < 0 or col > #line then
+    return nil
+  end
+  if not line:sub(col + 1):match("^[ \t]*$") then
+    return nil
+  end
+  return row, col, line
+end
+
+local function enter_guards_ok()
+  if vim.fn.pumvisible() == 1 then
+    return false
+  end
+  if vim.snippet and type(vim.snippet.active) == "function" then
+    local ok, active = pcall(vim.snippet.active)
+    if ok and active then
+      return false
+    end
+  end
+  return true
+end
+
+local function set_insert_cursor(row, col)
+  local old = vim.wo.virtualedit
+  if old == "" then
+    vim.wo.virtualedit = "onemore"
+  end
+  vim.api.nvim_win_set_cursor(0, { row, col })
+  vim.wo.virtualedit = old
+end
+
+local function apply_server_enter(bufnr, edits, cursor)
+  for i = #edits, 1, -1 do
+    local e = edits[i]
+    if i < #edits then
+      pcall(vim.cmd, "undojoin")
+    end
+    vim.api.nvim_buf_set_text(bufnr, e.start_line, e.start_col, e.end_line, e.end_col, e.lines)
+  end
+  set_insert_cursor(cursor.line + 1, cursor.col)
+end
+
+local function request_server_enter(client, bufnr, row, col, line, opts)
+  local uri = statusline.buffer_uri(bufnr) or vim.uri_from_bufnr(bufnr)
+  local version = vim.lsp.util and vim.lsp.util.buf_versions and vim.lsp.util.buf_versions[bufnr]
+  if version == nil or version == vim.NIL then
+    version = vim.b[bufnr].changedtick
+  end
+  local encoding = client.offset_encoding or "utf-16"
+  local tick = vim.b[bufnr].changedtick
+  local params = {
+    textDocument = { uri = uri, version = version },
+    position = {
+      line = row - 1,
+      character = enter._byte_col_to_lsp_char(line, col, encoding),
+    },
+    options = { tabSize = opts.tab_size, insertSpaces = opts.insert_spaces },
+  }
+  local ok, res = pcall(function()
+    return client:request_sync("picolsp/enter", params, ENTER_TIMEOUT_MS, bufnr)
+  end)
+  if not ok or type(res) ~= "table" or res.err ~= nil or res.result == nil or res.result == vim.NIL then
+    return nil
+  end
+  if vim.b[bufnr].changedtick ~= tick then
+    return "stale"
+  end
+  local current_row, current_col = unpack(vim.api.nvim_win_get_cursor(0))
+  if current_row ~= row or current_col ~= col then
+    return "stale"
+  end
+  local current_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, true)
+  local status, edits_or_pass, cursor = enter.validate_response(res.result, current_lines, encoding)
+  if status == "pass" then
+    return "pass"
+  end
+  if status ~= "apply" then
+    return nil
+  end
+  apply_server_enter(bufnr, edits_or_pass, cursor)
+  return "apply"
+end
+
+local function apply_local_enter(bufnr, row, col)
+  local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, true)
+  local opts = enter._options_for_buffer(bufnr)
+  local plan = enter.plan(lines, vim.bo[bufnr].filetype == "pico8", row - 1, col, opts)
+  if not plan then
+    return false
+  end
+  vim.api.nvim_buf_set_text(bufnr, row - 1, col, row - 1, plan.end_column, plan.replacement_lines)
+  set_insert_cursor(plan.cursor_line + 1, plan.cursor_column)
+  return true
+end
+
+--- Smart Enter implementation used by the buffer-local <CR> mapping and tests.
+-- Returns true when the edit was applied and normal Enter should be skipped.
+function M._smart_enter(bufnr)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  if not state.opts.smart_enter or not vim.api.nvim_buf_is_valid(bufnr) then
+    return false
+  end
+  local ft = vim.bo[bufnr].filetype
+  if ft ~= "pico8" and ft ~= "pico8-lua" then
+    return false
+  end
+  if not enter_guards_ok() then
+    return false
+  end
+  local row, col, line = cursor_at_end_of_line(bufnr)
+  if not row then
+    return false
+  end
+  local opts = enter._options_for_buffer(bufnr)
+  local helper_result = nil
+  pcall(function()
+    local client = find_client_for_buffer(bufnr)
+    if client and client_editing_supported(client) then
+      helper_result = request_server_enter(client, bufnr, row, col, line, opts)
+    end
+  end)
+  if helper_result == "pass" then
+    return false
+  end
+  if helper_result == "apply" then
+    return true
+  end
+  local ok, handled = pcall(function()
+    local current_row, current_col = cursor_at_end_of_line(bufnr)
+    if not current_row then
+      return false
+    end
+    return apply_local_enter(bufnr, current_row, current_col)
+  end)
+  return ok and handled == true
+end
+
+--- Install PICO-8 indentexpr/indentkeys and the optional smart Enter mapping.
+function M._install_enter_buffer(bufnr)
+  if bufnr == nil or not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+  local ft = vim.bo[bufnr].filetype
+  if ft ~= "pico8" and ft ~= "pico8-lua" then
+    return
+  end
+  vim.bo[bufnr].indentexpr = "v:lua.require'picolsp.enter'.indentexpr()"
+  local keys = vim.bo[bufnr].indentkeys or ""
+  for _, key in ipairs({ "0=end", "0=until", "0=else", "0=elseif" }) do
+    if not keys:find(key, 1, true) then
+      keys = keys == "" and key or (keys .. "," .. key)
+    end
+  end
+  vim.bo[bufnr].indentkeys = keys
+  vim.bo[bufnr].autoindent = true
+  local existing = nil
+  for _, item in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "i")) do
+    if item.lhs == "<CR>" or item.lhs == "\r" then
+      existing = item
+      break
+    end
+  end
+  if not state.opts.smart_enter then
+    if existing and existing.desc == SMART_ENTER_DESC then
+      pcall(vim.keymap.del, "i", "<CR>", { buffer = bufnr })
+    end
+    return
+  end
+  if existing and existing.desc ~= SMART_ENTER_DESC then
+    return
+  end
+  vim.keymap.set("i", "<CR>", function()
+    if M._smart_enter(bufnr) then
+      return
+    end
+    local cr = vim.api.nvim_replace_termcodes("<CR>", true, true, true)
+    vim.api.nvim_feedkeys(cr, "n", false)
+  end, { buffer = bufnr, desc = SMART_ENTER_DESC })
+end
+
 local function on_attach(client, bufnr)
   install_format_autocmd(bufnr)
+  M._install_enter_buffer(bufnr)
   vim.schedule(function()
     M.pull_for_buffer(bufnr)
     statusline.on_active_change(bufnr, state.opts)
@@ -723,6 +955,7 @@ local function register_autocmds()
       if vim.bo[args.buf].syntax == "" or vim.bo[args.buf].syntax == vim.bo[args.buf].filetype then
         vim.bo[args.buf].syntax = "lua"
       end
+      M._install_enter_buffer(args.buf)
     end,
   })
   vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter" }, {
@@ -804,6 +1037,10 @@ function M.setup(opts)
         elseif opts.lua_attachment ~= "auto" and ft == "pico8-lua" and filetype.is_pico8_workspace(name) then
           vim.bo[buf].filetype = "lua"
         end
+      end
+      local installed_ft = vim.bo[buf].filetype
+      if installed_ft == "pico8" or installed_ft == "pico8-lua" then
+        M._install_enter_buffer(buf)
       end
     end
   end

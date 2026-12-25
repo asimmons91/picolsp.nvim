@@ -5,6 +5,7 @@ M.PLUGIN_VERSION = "0.5.1"
 M.MIN_SERVER_VERSION = "0.5.0"
 M.PINNED_SERVER_VERSION = "0.5.0"
 M.SUPPORTED_BUDGET_PROTOCOL_VERSIONS = { 1 }
+M.SUPPORTED_EDITING_PROTOCOL_VERSIONS = { 1 }
 M.TARGET_PICO8_VERSION = "0.2.7"
 
 M.defaults = {
@@ -16,6 +17,7 @@ M.defaults = {
   lua_attachment = "auto",
   format_on_save = true,
   fix_on_save = true,
+  smart_enter = true,
   statusline = { enabled = true, format = nil },
   server_log_level = "warn",
   log_file = nil,
@@ -108,6 +110,12 @@ function M.resolve(opts)
       error("picolsp.setup: fix_on_save must be a boolean")
     end
     out.fix_on_save = opts.fix_on_save
+  end
+  if opts.smart_enter ~= nil then
+    if type(opts.smart_enter) ~= "boolean" then
+      error("picolsp.setup: smart_enter must be a boolean")
+    end
+    out.smart_enter = opts.smart_enter
   end
   if opts.statusline ~= nil then
     if type(opts.statusline) ~= "table" then
