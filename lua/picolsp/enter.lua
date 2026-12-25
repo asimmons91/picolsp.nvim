@@ -96,6 +96,9 @@ local function analyze(lines, is_cart)
 
   for li = 1, #lines do
     local line = lines[li]
+    if li == 1 and line:sub(1, 3) == "\239\187\191" then
+      line = line:sub(4)
+    end
     if is_cart then
       local section = is_section_delimiter(line)
       if section then
@@ -404,7 +407,11 @@ local function classify_tokens(tokens, base, opts)
 end
 
 local function base_indent(line)
-  return line:match("^[ \t]*") or ""
+  local stripped = line
+  if stripped:sub(1, 3) == "\239\187\191" then
+    stripped = stripped:sub(4)
+  end
+  return stripped:match("^[ \t]*") or ""
 end
 
 local function classify_line(lines, is_cart, line_index, opts, analyzed)

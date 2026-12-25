@@ -83,6 +83,13 @@ t.test("enter classifier handles incomplete and unicode inputs safely", function
   end
   t.eq(enter._utf16_units("a\195\169\240\159\152\128"), 4, "utf16 units")
   t.eq(enter._byte_col_to_lsp_char("a\195\169x", 3, "utf-16"), 2, "lsp char conversion")
+  local bom_lines = { "\239\187\191if x then" }
+  local bom_plan = enter.plan(bom_lines, false, 0, #bom_lines[1], { tab_size = 2, insert_spaces = true })
+  t.ok(bom_plan ~= nil, "BOM plan")
+  t.eq(#bom_plan.replacement_lines, 3, "BOM replacement lines")
+  t.eq(bom_plan.replacement_lines[2], "  ", "BOM body indent excludes BOM")
+  t.eq(bom_plan.replacement_lines[3], "end", "BOM closer excludes BOM")
+  t.eq(enter.indent(bom_lines, false, 0, { tab_size = 2, insert_spaces = true }), "  ", "BOM indent")
 end)
 
 t.test("enter response validation handles apply/pass/malformed", function()
