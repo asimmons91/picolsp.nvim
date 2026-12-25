@@ -742,6 +742,8 @@ function M._is_cart(bufnr)
   return buffer_is_cart(bufnr)
 end
 
+_G._picolsp_indentexpr = M.indentexpr
+
 function M._byte_col_to_lsp_char(line, byte_col, encoding)
   return byte_col_to_lsp_char(line, byte_col, encoding)
 end

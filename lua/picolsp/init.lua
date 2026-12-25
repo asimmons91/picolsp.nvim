@@ -886,7 +886,7 @@ function M._install_enter_buffer(bufnr)
   if ft ~= "pico8" and ft ~= "pico8-lua" then
     return
   end
-  vim.bo[bufnr].indentexpr = "v:lua.require'picolsp.enter'.indentexpr()"
+  vim.bo[bufnr].indentexpr = "v:lua._picolsp_indentexpr()"
   local keys = vim.bo[bufnr].indentkeys or ""
   for _, key in ipairs({ "0=end", "0=until", "0=else", "0=elseif" }) do
     if not keys:find(key, 1, true) then
