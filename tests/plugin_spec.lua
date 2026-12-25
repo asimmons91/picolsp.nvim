@@ -45,6 +45,8 @@ t.test("repeated setup replaces stale settings and capabilities", function()
   local first = vim.lsp.config["picolsp"]
   t.eq(first.settings.picolsp.budget.warningThreshold, 95)
   t.ok(first.capabilities.experimental.picolsp ~= nil, "budget capability advertised")
+  t.ok(first.capabilities.experimental.picolsp.budget ~= nil, "budget capability present")
+  t.ok(first.capabilities.experimental.picolsp.editing ~= nil, "editing capability present")
   setup_unit({
     cmd = exe,
     log_file = dir .. "/log/picolsp.log",
@@ -53,7 +55,8 @@ t.test("repeated setup replaces stale settings and capabilities", function()
   local second = vim.lsp.config["picolsp"]
   t.eq(second.settings.picolsp.budget.warningThreshold, nil, "old setting removed on setup")
   t.eq(second.settings.picolsp.experimental.budgetNotifications, false)
-  t.eq(second.capabilities.experimental.picolsp, nil, "old capability removed on setup")
+  t.eq(second.capabilities.experimental.picolsp.budget, nil, "old budget capability removed on setup")
+  t.ok(second.capabilities.experimental.picolsp.editing ~= nil, "editing capability remains advertised")
   -- Restore defaults for following tests.
   setup_unit({ cmd = exe, log_file = dir .. "/log/picolsp.log" })
 end)

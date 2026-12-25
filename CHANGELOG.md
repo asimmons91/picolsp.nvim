@@ -8,6 +8,17 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+- Added Phase 11 smart Enter and PICO-8-aware indentation for `pico8` and
+  `pico8-lua` buffers with a default-on `smart_enter` setup option: matching
+  `end`/`until` insertion for standard block openers, clause indentation,
+  shorthand `if`/`while` same-indent/no-`end` behavior, atomic undo/cursor
+  handling, guard coverage, and a local classifier fallback.
+- Advertise the optional `picolsp.editing` capability and use the server's
+  `picolsp/enter` helper when negotiated, with silent fallback to the local
+  classifier for older servers, errors, timeouts, stale versions, or malformed
+  responses. Plain Lua buffers and existing user `<CR>` mappings are not
+  overridden.
+
 ## [0.5.1] - 2026-12-24
 
 - Added `require('picolsp').run_cart()` helper and `pico8_cmd` setup option to

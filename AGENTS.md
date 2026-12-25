@@ -5,10 +5,12 @@
   (`asimmons91/picolsp.nvim`). It is a thin client over Neovim's built-in
   `vim.lsp.config()` / `vim.lsp.enable()` APIs and has no dependency on
   `nvim-lspconfig`, Mason, or a statusline plugin.
-- Layout: `lua/picolsp/` (`init.lua` setup/LSP client/autocmds/save hook,
-  `config.lua` constants/defaults/SemVer/validation, `binary.lua` path/cache
-  resolution, `download.lua` verified GitHub Release downloads, `commands.lua`,
-  `filetype.lua`, `health.lua`, `sha256.lua`, `statusline.lua`, `uri.lua`),
+- Layout: `lua/picolsp/` (`init.lua` setup/LSP client/autocmds/save hook/
+  smart Enter integration, `config.lua` constants/defaults/SemVer/validation,
+  `enter.lua` PICO-8 local classifier/indentexpr/plan validation, `binary.lua`
+  path/cache resolution, `download.lua` verified GitHub Release downloads,
+  `commands.lua`, `filetype.lua`, `health.lua`, `sha256.lua`, `statusline.lua`,
+  `uri.lua`),
   `ftdetect/picolsp.lua` (`pico8` and workspace `pico8-lua` detection),
   `plugin/picolsp.lua` (load guard only), `tests/` (headless Lua unit and
   real-server integration specs), `scripts/download-test-servers.sh`, CI/release
@@ -17,7 +19,8 @@
 - Current plugin version constants live in `lua/picolsp/config.lua`:
   `PLUGIN_VERSION` (`0.5.1`), `MIN_SERVER_VERSION` (`0.5.0`),
   `PINNED_SERVER_VERSION` (`0.5.0`), `SUPPORTED_BUDGET_PROTOCOL_VERSIONS`
-  (`{ 1 }`), and `TARGET_PICO8_VERSION` (`0.2.7`). Release tags are `vX.Y.Z`
+  (`{ 1 }`), `SUPPORTED_EDITING_PROTOCOL_VERSIONS` (`{ 1 }`), and
+  `TARGET_PICO8_VERSION` (`0.2.7`). Release tags are `vX.Y.Z`
   and must match `PLUGIN_VERSION`; the release workflow validates the tag and
   runs the headless tests before creating a GitHub Release.
 - `mise.toml` pins Neovim `0.13.0` and defines `mise run test` (`nvim
@@ -93,8 +96,13 @@
 - **Filetype/attachment behavior:** `.p8` is `pico8`; workspace `.lua` files
   use `pico8-lua` under `lua_attachment = "auto"`; keep `auto`/`always`/
   `never` semantics and plain-Lua/LuaLS coexistence from README intact. Do
-  not install default keybindings or extension-owned formatting commands;
-  formatting uses Neovim's `vim.lsp.buf.format()` through standard LSP.
+  not install formatting commands or unrelated default keybindings;
+  formatting uses Neovim's `vim.lsp.buf.format()` through standard LSP. The
+  Phase 11 smart-Enter buffer-local `<CR>` mapping + PICO-8 `indentexpr` are
+  the explicit exception for `pico8`/`pico8-lua` (never plain `lua`, honor
+  `smart_enter = false`, and do not overwrite an existing user buffer-local
+  `<CR>` mapping); keep the local classifier as the baseline/fallback for the
+  optional capability-negotiated `picolsp/enter` helper.
 - **Save-time behavior:** `format_on_save` and `fix_on_save` default to
   `true`; on an attached buffer the save hook runs `source.fixAll.picolsp`
   then `textDocument/formatting` and aborts the write with an error
