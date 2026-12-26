@@ -861,3 +861,30 @@ t.test("phase 13 cache retention keeps active, baseline, and one previous patch"
   t.ok(download.default_deps().exists(data_dir .. "/picolsp/0.6.0/picolsp"), "baseline retained")
   t.eq(download.default_deps().exists(data_dir .. "/picolsp/0.3.0/picolsp"), false, "older series pruned")
 end)
+
+t.test("phase 13 discovery paginates within bounded page budget", function()
+  local tmp = vim.fn.tempname()
+  vim.fn.mkdir(tmp, "p")
+  local deps = phase13_deps(tmp)
+  deps.now = function()
+    return 3000
+  end
+  local calls = {}
+  local pages = {
+    [1] = {},
+    [2] = { api_release("0.6.2") },
+  }
+  for i = 1, 100 do
+    pages[1][i] = { tag_name = "malformed-" .. i }
+  end
+  deps.http_get = function(url, dest)
+    local page = tonumber(url:match("&page=(%d+)$")) or 1
+    calls[#calls + 1] = page
+    write_file(dest, vim.json.encode(pages[page] or {}))
+    return true
+  end
+  local candidates, err = download.latest_candidates(deps)
+  t.eq(err, nil, tostring(err))
+  t.eq(table.concat(calls, ","), "1,2")
+  t.eq(candidates[1], "0.6.2")
+end)

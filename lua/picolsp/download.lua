@@ -6,6 +6,7 @@ local M = {}
 
 M.RELEASES_URL = "https://github.com/asimmons91/picolsp/releases/download"
 M.RELEASES_API_URL = "https://api.github.com/repos/asimmons91/picolsp/releases?per_page=100"
+M.RELEASES_MAX_PAGES = 5
 M.METADATA_TTL_SECONDS = 24 * 60 * 60
 
 M.SYSTEM_TIMEOUT_MS = 15000
@@ -583,31 +584,46 @@ function M.discover_releases(deps)
     end
     return nil, merr
   end
-  local tmp = root .. "/.releases-" .. id_suffix() .. ".json"
-  local dlok, dlerr = deps.http_get(M.RELEASES_API_URL, tmp)
-  if not dlok then
+  local releases = {}
+  local page = 1
+  while page <= M.RELEASES_MAX_PAGES do
+    local url = M.RELEASES_API_URL
+    if page > 1 then
+      url = url .. "&page=" .. page
+    end
+    local tmp = root .. "/.releases-" .. id_suffix() .. ".json"
+    local dlok, dlerr = deps.http_get(url, tmp)
+    if not dlok then
+      pcall(deps.remove, tmp)
+      if cached then
+        return cached.releases, dlerr or "failed to fetch release metadata"
+      end
+      return nil, dlerr or "failed to fetch release metadata"
+    end
+    local text, rerr = deps.read_file(tmp)
     pcall(deps.remove, tmp)
-    if cached then
-      return cached.releases, dlerr or "failed to fetch release metadata"
+    if not text then
+      if cached then
+        return cached.releases, rerr or "failed to read release metadata"
+      end
+      return nil, rerr or "failed to read release metadata"
     end
-    return nil, dlerr or "failed to fetch release metadata"
-  end
-  local text, rerr = deps.read_file(tmp)
-  pcall(deps.remove, tmp)
-  if not text then
-    if cached then
-      return cached.releases, rerr or "failed to read release metadata"
+    local decode_ok, decoded = pcall(vim.json.decode, text)
+    local page_releases = decode_ok and normalize_releases(decoded) or nil
+    if not page_releases then
+      local parse_err = "invalid GitHub Releases API response"
+      if cached then
+        return cached.releases, parse_err
+      end
+      return nil, parse_err
     end
-    return nil, rerr or "failed to read release metadata"
-  end
-  local decode_ok, decoded = pcall(vim.json.decode, text)
-  local releases = decode_ok and normalize_releases(decoded) or nil
-  if not releases then
-    local parse_err = "invalid GitHub Releases API response"
-    if cached then
-      return cached.releases, parse_err
+    for _, release in ipairs(page_releases) do
+      releases[#releases + 1] = release
     end
-    return nil, parse_err
+    if #page_releases < 100 then
+      break
+    end
+    page = page + 1
   end
   local entry = {
     checked_at = now,
