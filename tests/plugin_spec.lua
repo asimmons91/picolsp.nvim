@@ -558,3 +558,86 @@ t.test("native completion attach is version-gated and cleanly torn down", functi
   pico._state.opts = config.resolve({})
   t.ok(ok, tostring(err))
 end)
+
+t.test("phase 13 startup update check schedules background download without activation", function()
+  local pico = require("picolsp")
+  local download = require("picolsp.download")
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local data_dir = dir .. "/data"
+  vim.fn.mkdir(data_dir .. "/picolsp/0.6.0", "p")
+  local cached = data_dir .. "/picolsp/0.6.0/picolsp"
+  write_file(cached, "#!/bin/sh\nexit 0\n")
+  vim.uv.fs_chmod(cached, 493)
+  local deps = download.default_deps()
+  deps.stdpath_data = function()
+    return data_dir
+  end
+  deps.is_windows = function()
+    return false
+  end
+  deps.goos = function()
+    return "linux"
+  end
+  deps.goarch = function()
+    return "amd64"
+  end
+  deps.exepath = function()
+    return nil
+  end
+  local deferred = nil
+  deps.defer = function(fn)
+    deferred = fn
+  end
+  local old_deps = pico._state.deps
+  local old_opts = pico._state.opts
+  local old_check = download.check_latest_patch
+  local old_notify = vim.notify
+  local notes = {}
+  vim.notify = function(msg, level)
+    notes[#notes + 1] = { msg = tostring(msg), level = level }
+  end
+  local ok, err = pcall(function()
+    local checked = 0
+    download.check_latest_patch = function()
+      checked = checked + 1
+      return data_dir .. "/picolsp/0.6.1/picolsp", nil, "0.6.1"
+    end
+    pico._state.deps = deps
+    pico.setup({ log_file = dir .. "/picolsp.log" })
+    vim.lsp.enable("picolsp", false)
+    t.eq(pico._state.binary, cached)
+    t.eq(pico._state.binary_source, "cache")
+    t.eq(pico._state.binary_version, "0.6.0")
+    t.ok(deferred ~= nil, "startup check scheduled asynchronously")
+    deferred()
+    t.eq(checked, 1)
+    t.eq(pico._state.binary, cached, "background download does not replace active binary")
+    t.contains(notes[#notes].msg, "downloaded server v0.6.1")
+    t.eq(notes[#notes].level, vim.log.levels.INFO)
+    local info = table.concat(pico.info_lines(), "\n")
+    t.contains(info, "Compatible server series: 0.6")
+    t.contains(info, "Server binary source: cache")
+    -- Exact pins do not schedule the background check.
+    vim.fn.mkdir(data_dir .. "/picolsp/0.6.1", "p")
+    local cached_061 = data_dir .. "/picolsp/0.6.1/picolsp"
+    write_file(cached_061, "#!/bin/sh\nexit 0\n")
+    vim.uv.fs_chmod(cached_061, 493)
+    deferred = nil
+    pico.setup({ server_version = "0.6.1", log_file = dir .. "/picolsp.log" })
+    vim.lsp.enable("picolsp", false)
+    t.eq(deferred, nil, "exact pin skips background check")
+    t.eq(checked, 1)
+    -- cmd override does not schedule either.
+    pico.setup({ cmd = cached, log_file = dir .. "/picolsp.log" })
+    vim.lsp.enable("picolsp", false)
+    t.eq(deferred, nil, "cmd override skips background check")
+  end)
+  download.check_latest_patch = old_check
+  vim.notify = old_notify
+  pico._state.deps = old_deps
+  pico._state.opts = old_opts
+  pico.setup({ cmd = cached, log_file = dir .. "/picolsp.log" })
+  vim.lsp.enable("picolsp", false)
+  t.ok(ok, tostring(err))
+end)

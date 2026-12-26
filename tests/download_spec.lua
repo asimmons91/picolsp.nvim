@@ -103,7 +103,7 @@ t.test("download rejects unsafe server version paths", function()
   end
   t.eq(download.validate_version("0.6.0"), nil)
   t.eq(download.validate_version("1.2.3-rc.1+build.5"), nil)
-  local bad = config.resolve({ server_version = "../escape" })
+  local bad = { server_version = "../escape", auto_download = true }
   local path, err = download.ensure(bad, deps)
   t.eq(path, nil)
   t.match(err, "invalid server version", "unsafe ensure version")
@@ -111,7 +111,7 @@ t.test("download rejects unsafe server version paths", function()
   t.eq(bpath, nil)
   t.match(berr, "invalid server version", "unsafe resolve version")
   t.eq(bsource, "cache")
-  local dot = config.resolve({ server_version = "." })
+  local dot = { server_version = ".", auto_download = true }
   local dpath, derr = download.ensure(dot, deps)
   t.eq(dpath, nil)
   t.match(derr, "invalid server version", "dot version rejected")
@@ -153,10 +153,10 @@ t.test("binary resolution order and version info", function()
   path, err, source = binary.resolve(opts, deps)
   t.eq(path, "/usr/bin/picolsp")
   t.eq(source, "path")
-  -- Cache next.
+  -- Cache next (exact pin).
   calls.on_path = nil
   calls.exists_ok = { ["/data/picolsp/0.6.0/picolsp"] = true }
-  path, err, source = binary.resolve(opts, deps)
+  path, err, source = binary.resolve(config.resolve({ server_version = "0.6.0" }), deps)
   t.eq(path, "/data/picolsp/0.6.0/picolsp")
   t.eq(source, "cache")
   -- Missing with auto_download disabled yields install instructions.
@@ -164,18 +164,19 @@ t.test("binary resolution order and version info", function()
   path, err, source = binary.resolve(config.resolve({ auto_download = false }), deps)
   t.eq(path, nil)
   t.match(err, "auto_download = true", "missing binary error")
-  -- Default auto_download invokes downloader.ensure when cache misses.
+  -- Default auto_download invokes downloader.ensure when cache misses (exact pin).
   local downloader = require("picolsp.download")
   local old_ensure = downloader.ensure
   downloader.ensure = function(o, d)
     calls.ensure_called = true
     return "/downloaded/picolsp"
   end
-  local p = { binary.resolve(config.resolve({}), deps) }
+  local p = { binary.resolve(config.resolve({ server_version = "0.6.0" }), deps) }
   downloader.ensure = old_ensure
   t.eq(p[1], "/downloaded/picolsp")
   t.eq(p[2], nil)
   t.eq(p[3], "download")
+  t.eq(p[4], "0.6.0")
   t.eq(calls.ensure_called, true)
 
   -- version_info parsing.
@@ -301,7 +302,14 @@ t.test("download install success, checksums, swap, and cleanup", function()
     write_file(dest, assert(read_file(src)))
     return true
   end
-  -- Other cached versions and foreign .tmp-* dirs must not be deleted.
+  deps.system = function()
+    return {
+      code = 0,
+      stdout = '{"schemaVersion":1,"serverVersion":"0.6.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
+    }
+  end
+  -- Older series cache and foreign .tmp-* dirs must not be kept unless active/
+  -- baseline/previous same-series.
   local old_dir = data_dir .. "/picolsp/0.3.0"
   vim.fn.mkdir(old_dir, "p")
   write_file(old_dir .. "/picolsp", "old-version")
@@ -312,7 +320,7 @@ t.test("download install success, checksums, swap, and cleanup", function()
   t.eq(err, nil, tostring(err))
   t.eq(target, data_dir .. "/picolsp/0.6.0/picolsp")
   t.eq(read_file(target), binary_data)
-  t.eq(read_file(old_dir .. "/picolsp"), "old-version", "other cached version preserved")
+  t.eq(read_file(old_dir .. "/picolsp"), nil, "older series cache pruned")
   t.eq(read_file(foreign_tmp .. "/foreign"), "keep", "foreign temp dir preserved")
   t.eq(urls[1], "https://github.com/asimmons91/picolsp/releases/download/v0.6.0/checksums.txt")
   t.eq(urls[2], "https://github.com/asimmons91/picolsp/releases/download/v0.6.0/picolsp_0.6.0_linux_amd64.tar.gz")
@@ -324,7 +332,7 @@ t.test("download install success, checksums, swap, and cleanup", function()
     listed[name] = true
   end
   t.ok(listed["0.6.0"], "installed version present")
-  t.ok(listed["0.3.0"], "other cached version preserved")
+  t.eq(listed["0.3.0"], nil, "older series cache pruned")
   t.ok(listed[".tmp-other-process-1"], "foreign temp dir preserved")
   t.eq(listed[".picolsp-install.lock"], nil, "lock dir released")
   for _, name in ipairs(names) do
@@ -366,7 +374,7 @@ t.test("download install success, checksums, swap, and cleanup", function()
     t.eq(name:match("^%.tmp%-0%.5%.0%-"), nil, "own temp cleaned after failure: " .. name)
     t.eq(name:match("^%.picolsp"), nil, "lock/staging cleaned after failure: " .. name)
   end
-  t.eq(read_file(old_dir .. "/picolsp"), "old-version", "other cached version kept after failure")
+  t.eq(read_file(old_dir .. "/picolsp"), nil, "older series cache not restored after failure")
   t.eq(read_file(foreign_tmp .. "/foreign"), "keep", "foreign temp kept after failure")
 
   -- Checksum mismatch fails closed and preserves previous binary.
@@ -457,6 +465,12 @@ t.test("download windows zip extraction mapping", function()
     local src = name == "checksums.txt" and (fixture .. "/checksums.txt") or archive
     write_file(dest, assert(read_file(src)))
     return true
+  end
+  deps.system = function()
+    return {
+      code = 0,
+      stdout = '{"schemaVersion":1,"serverVersion":"0.6.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
+    }
   end
   local target, err = download.ensure(config.resolve({ server_version = "0.6.0" }), deps)
   t.eq(err, nil, tostring(err))
@@ -575,4 +589,275 @@ t.test("explicit update path failure, success, and cmd override refusal", functi
   pico._state.binary = prev_binary
   pico._state.binary_override = prev_override
   pico._state.opts = prev_opts
+end)
+
+local function api_release(version, overrides)
+  local release = {
+    tag_name = "v" .. version,
+    draft = false,
+    prerelease = false,
+    assets = {
+      { name = "checksums.txt" },
+      { name = download.asset_name(version, "linux", "amd64") },
+    },
+  }
+  for k, v in pairs(overrides or {}) do
+    release[k] = v
+  end
+  return release
+end
+
+local function phase13_deps(tmp)
+  local deps = download.default_deps()
+  deps.stdpath_data = function()
+    return tmp
+  end
+  deps.goos = function()
+    return "linux"
+  end
+  deps.goarch = function()
+    return "amd64"
+  end
+  deps.is_windows = function()
+    return false
+  end
+  return deps
+end
+
+t.test("phase 13 release discovery, filtering, cache, and stale fallback", function()
+  local tmp = vim.fn.tempname()
+  vim.fn.mkdir(tmp, "p")
+  local deps = phase13_deps(tmp)
+  local now = 1000
+  deps.now = function()
+    return now
+  end
+  local http_calls = 0
+  local fail_http = false
+  local malformed = false
+  local releases = {
+    api_release("0.6.0"),
+    api_release("0.6.1"),
+    api_release("0.6.2"),
+    api_release("0.6.10"),
+    api_release("0.6.11", {
+      assets = { { name = "checksums.txt" } },
+    }),
+    api_release("0.6.3-rc.1", { prerelease = true }),
+    api_release("0.6.4", { draft = true }),
+    api_release("0.7.0"),
+    api_release("1.0.0"),
+    api_release("0.5.99"),
+    { tag_name = "not-semver" },
+    api_release("0.6.1"),
+  }
+  deps.http_get = function(url, dest)
+    t.eq(url, download.RELEASES_API_URL)
+    http_calls = http_calls + 1
+    if fail_http then
+      return nil, "offline"
+    end
+    if malformed then
+      write_file(dest, "not-json")
+    else
+      write_file(dest, vim.json.encode(releases))
+    end
+    return true
+  end
+  local candidates, err = download.latest_candidates(deps)
+  t.eq(err, nil, tostring(err))
+  t.eq(table.concat(candidates, ","), "0.6.10,0.6.2,0.6.1,0.6.0")
+  t.eq(http_calls, 1, "first discovery fetches API once")
+  -- Fresh cache avoids the network inside the TTL.
+  now = 1000 + download.METADATA_TTL_SECONDS
+  candidates, err = download.latest_candidates(deps)
+  t.eq(err, nil, tostring(err))
+  t.eq(http_calls, 1, "fresh metadata cache avoids API")
+  t.eq(candidates[1], "0.6.10")
+  -- Stale cache falls back on API failure.
+  now = 1000 + download.METADATA_TTL_SECONDS + 1
+  fail_http = true
+  candidates, err = download.latest_candidates(deps)
+  t.ok(err ~= nil, "stale fallback reports discovery error")
+  t.eq(candidates[1], "0.6.10", "stale cache still supplies candidates")
+  -- Without any cache, failures yield no candidates/error.
+  pcall(deps.remove, download.metadata_cache_path(deps))
+  fail_http = false
+  malformed = true
+  local empty, merr = download.latest_candidates(deps)
+  t.eq(#empty, 0)
+  t.ok(merr ~= nil, "malformed API response fails discovery")
+  t.eq(download.resolve_version(config.resolve({}), deps), nil)
+  t.eq(select(2, download.resolve_version(config.resolve({}), deps)) ~= nil, true)
+  t.eq(download.resolve_version(config.resolve({ server_version = "0.6.0" }), deps), "0.6.0")
+end)
+
+t.test("phase 13 latest-patch cache resolution and opt-out", function()
+  local tmp = vim.fn.tempname()
+  vim.fn.mkdir(tmp, "p")
+  local deps = phase13_deps(tmp)
+  deps.exepath = function()
+    return nil
+  end
+  local function cache_fake(version)
+    local dir = tmp .. "/picolsp/" .. version
+    vim.fn.mkdir(dir, "p")
+    local path = dir .. "/picolsp"
+    write_file(path, "#!/bin/sh\nexit 0\n")
+    vim.uv.fs_chmod(path, 493)
+  end
+  cache_fake("0.6.0")
+  cache_fake("0.6.1")
+  cache_fake("0.3.0")
+  deps.http_get = function()
+    error("cached resolution must not hit the network")
+  end
+  local path, err, source, version = binary.resolve(config.resolve({}), deps)
+  t.eq(err, nil, tostring(err))
+  t.eq(path, tmp .. "/picolsp/0.6.1/picolsp")
+  t.eq(source, "cache")
+  t.eq(version, "0.6.1")
+  -- Opt-out uses the pinned baseline from cache, not the latest cached patch.
+  local p2, e2, s2, v2 = binary.resolve(config.resolve({ auto_download = false }), deps)
+  t.eq(e2, nil, tostring(e2))
+  t.eq(p2, tmp .. "/picolsp/0.6.0/picolsp")
+  t.eq(s2, "cache")
+  t.eq(v2, "0.6.0")
+  -- Exact pin uses only the exact cached version.
+  local p3, e3, s3, v3 = binary.resolve(config.resolve({ server_version = "0.6.0" }), deps)
+  t.eq(e3, nil, tostring(e3))
+  t.eq(p3, tmp .. "/picolsp/0.6.0/picolsp")
+  t.eq(s3, "cache")
+  t.eq(v3, "0.6.0")
+end)
+
+t.test("phase 13 latest update skips incomplete candidates and verifies version JSON", function()
+  local tmp = vim.fn.tempname()
+  vim.fn.mkdir(tmp, "p")
+  local fixture = tmp .. "/fixture"
+  vim.fn.mkdir(fixture, "p")
+  local data_dir = tmp .. "/data"
+  vim.fn.mkdir(data_dir, "p")
+  local binary_061 = "fake-picolsp-binary-0.6.1"
+  local archive_061 = fixture .. "/picolsp_0.6.1_linux_amd64.tar.gz"
+  make_tar_gz(fixture, archive_061, { picolsp = binary_061 })
+  local hash_061 = sha256(assert(read_file(archive_061)))
+  write_file(
+    fixture .. "/checksums_061.txt",
+    string.format("%s  picolsp_0.6.1_linux_amd64.tar.gz\n", hash_061)
+  )
+  local archive_062 = fixture .. "/picolsp_0.6.2_linux_amd64.tar.gz"
+  make_tar_gz(fixture, archive_062, { picolsp = "fake-0.6.2" })
+  local hash_062 = sha256(assert(read_file(archive_062)))
+  -- 0.6.2 checksums lacks the archive entry, so update must skip it.
+  write_file(fixture .. "/checksums_062.txt", string.format("%s  other.tar.gz\n", hash_062))
+  local deps = phase13_deps(data_dir)
+  deps.now = function()
+    return 2000
+  end
+  deps.http_get = function(url, dest)
+    if url == download.RELEASES_API_URL then
+      write_file(dest, vim.json.encode({
+        api_release("0.6.0"),
+        api_release("0.6.1"),
+        api_release("0.6.2"),
+      }))
+      return true
+    end
+    local version = url:match("/v([%d%.]+)/")
+    local name = url:match("/([^/]+)$")
+    local src
+    if name == "checksums.txt" then
+      src = version == "0.6.2" and fixture .. "/checksums_062.txt" or fixture .. "/checksums_061.txt"
+    elseif version == "0.6.2" then
+      src = archive_062
+    else
+      src = archive_061
+    end
+    if not src then
+      return nil, "unexpected url " .. url
+    end
+    write_file(dest, assert(read_file(src)))
+    return true
+  end
+  deps.system = function(cmd)
+    local stdout = '{"schemaVersion":1,"serverVersion":"0.6.1","pico8Version":"0.2.7","budgetProtocolVersions":[1]}'
+    return { code = 0, stdout = stdout }
+  end
+  local path, err, version = download.update(config.resolve({}), deps)
+  t.eq(err, nil, tostring(err))
+  t.eq(version, "0.6.1")
+  t.eq(path, data_dir .. "/picolsp/0.6.1/picolsp")
+  t.eq(read_file(path), binary_061)
+  t.eq(read_file(data_dir .. "/picolsp/0.6.2/picolsp"), nil)
+
+  -- Version JSON mismatch fails closed and preserves the previous binary.
+  local bad_archive = fixture .. "/bad.tar.gz"
+  local bad_binary = "bad-binary"
+  make_tar_gz(fixture, bad_archive, { picolsp = bad_binary })
+  local bad_hash = sha256(assert(read_file(bad_archive)))
+  write_file(fixture .. "/checksums_bad.txt", string.format("%s  picolsp_0.6.1_linux_amd64.tar.gz\n", bad_hash))
+  local old_http_get = deps.http_get
+  deps.http_get = function(url, dest)
+    if url == download.RELEASES_API_URL then
+      write_file(dest, vim.json.encode({ api_release("0.6.1") }))
+      return true
+    end
+    local name = url:match("/([^/]+)$")
+    local src = name == "checksums.txt" and fixture .. "/checksums_bad.txt" or bad_archive
+    write_file(dest, assert(read_file(src)))
+    return true
+  end
+  deps.system = function()
+    return {
+      code = 0,
+      stdout = '{"schemaVersion":1,"serverVersion":"0.7.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
+    }
+  end
+  local bad_path, bad_err = download.update(config.resolve({ server_version = "0.6.1" }), deps)
+  t.eq(bad_path, nil)
+  t.match(bad_err, "version mismatch")
+  t.eq(read_file(data_dir .. "/picolsp/0.6.1/picolsp"), binary_061, "previous verified binary preserved")
+  deps.http_get = old_http_get
+end)
+
+t.test("phase 13 cache retention keeps active, baseline, and one previous patch", function()
+  local tmp = vim.fn.tempname()
+  vim.fn.mkdir(tmp, "p")
+  local fixture = tmp .. "/fixture"
+  vim.fn.mkdir(fixture, "p")
+  local data_dir = tmp .. "/data"
+  vim.fn.mkdir(data_dir, "p")
+  local deps = phase13_deps(data_dir)
+  local function cache_dir(version)
+    local dir = data_dir .. "/picolsp/" .. version
+    vim.fn.mkdir(dir, "p")
+    write_file(dir .. "/picolsp", "#!/bin/sh\nexit 0\n")
+    vim.uv.fs_chmod(dir .. "/picolsp", 493)
+  end
+  cache_dir("0.6.0")
+  cache_dir("0.6.1")
+  cache_dir("0.3.0")
+  local archive = fixture .. "/picolsp_0.6.2_linux_amd64.tar.gz"
+  local data = "fake-0.6.2"
+  make_tar_gz(fixture, archive, { picolsp = data })
+  local hash = sha256(assert(read_file(archive)))
+  write_file(fixture .. "/checksums.txt", string.format("%s  picolsp_0.6.2_linux_amd64.tar.gz\n", hash))
+  deps.http_get = function(url, dest)
+    local name = url:match("/([^/]+)$")
+    write_file(dest, assert(read_file(name == "checksums.txt" and fixture .. "/checksums.txt" or archive)))
+    return true
+  end
+  deps.system = function()
+    return {
+      code = 0,
+      stdout = '{"schemaVersion":1,"serverVersion":"0.6.2","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
+    }
+  end
+  local target, err = download.ensure(config.resolve({ server_version = "0.6.2" }), deps)
+  t.eq(err, nil, tostring(err))
+  t.eq(target, data_dir .. "/picolsp/0.6.2/picolsp")
+  t.ok(download.default_deps().exists(data_dir .. "/picolsp/0.6.1/picolsp"), "previous patch retained")
+  t.ok(download.default_deps().exists(data_dir .. "/picolsp/0.6.0/picolsp"), "baseline retained")
+  t.eq(download.default_deps().exists(data_dir .. "/picolsp/0.3.0/picolsp"), false, "older series pruned")
 end)

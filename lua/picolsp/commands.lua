@@ -80,7 +80,7 @@ local definitions = {
   { "PicoLSPLog", "Open the PicoLSP server log file", M.log },
   { "PicoLSPBudget", "Show the PICO-8 budget breakdown for the current buffer", M.budget },
   { "PicoLSPInfo", "Show PicoLSP plugin/server/PICO-8/protocol version information", M.info },
-  { "PicoLSPUpdate", "Download and verify the configured PicoLSP server version", M.update },
+  { "PicoLSPUpdate", "Resolve, download, verify, and activate the latest compatible PicoLSP server patch", M.update },
   { "PicoLSPEnableLua", "Opt the current Lua buffer into PicoLSP (filetype pico8-lua)", M.enable_lua },
 }
 

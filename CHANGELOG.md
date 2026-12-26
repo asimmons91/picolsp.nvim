@@ -8,6 +8,17 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+- Added Phase 13 automatic same-series server bugfix updates: declares
+  compatible server series `0.6`, defaults `server_version = "latest-patch"`
+  with exact SemVer pin/`auto_download = false` opt-out, discovers the latest
+  stable `0.6.x` patch via the GitHub Releases API with 24h metadata caching,
+  skips incomplete candidates, verifies archive SHA-256 plus extracted
+  binary `version --json`, keeps active/baseline/one previous cached patch,
+  schedules one non-blocking startup check for next-restart activation, and
+  makes `:PicoLSPUpdate` resolve/activate immediately with actual resolved
+  version reporting. `:PicoLSPInfo`/health expose compatible series, source,
+  and resolved version.
+
 ## [0.6.0] - 2026-12-26
 
 - Requires Neovim 0.11+ and PicoLSP server `0.6.0` or newer; pins server

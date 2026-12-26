@@ -4,6 +4,8 @@ local M = {}
 M.PLUGIN_VERSION = "0.6.0"
 M.MIN_SERVER_VERSION = "0.6.0"
 M.PINNED_SERVER_VERSION = "0.6.0"
+M.COMPATIBLE_SERVER_SERIES = "0.6"
+M.LATEST_PATCH_VERSION = "latest-patch"
 M.MIN_GLYPH_COMPLETION_SERVER_VERSION = "0.6.0"
 M.SUPPORTED_BUDGET_PROTOCOL_VERSIONS = { 1 }
 M.SUPPORTED_EDITING_PROTOCOL_VERSIONS = { 1 }
@@ -14,7 +16,7 @@ M.defaults = {
   pico8_cmd = nil,
   settings = {},
   auto_download = true,
-  server_version = M.PINNED_SERVER_VERSION,
+  server_version = M.LATEST_PATCH_VERSION,
   lua_attachment = "auto",
   format_on_save = true,
   fix_on_save = true,
@@ -89,8 +91,14 @@ function M.resolve(opts)
     out.auto_download = opts.auto_download
   end
   if opts.server_version ~= nil then
-    if not is_string(opts.server_version) or opts.server_version == "" then
-      error("picolsp.setup: server_version must be a non-empty string")
+    if
+      not is_string(opts.server_version)
+      or opts.server_version == ""
+      or (opts.server_version ~= M.LATEST_PATCH_VERSION and M.parse_semver(opts.server_version) == nil)
+    then
+      error(
+        "picolsp.setup: server_version must be 'latest-patch' or an exact SemVer version"
+      )
     end
     out.server_version = opts.server_version
   end
@@ -267,6 +275,38 @@ function M.version_at_least(a, b)
     return nil
   end
   return cmp >= 0
+end
+
+--- Return the `MAJOR.MINOR` series of a parseable version, or nil.
+function M.version_series(raw)
+  local v = M.parse_semver(raw)
+  if not v then
+    return nil
+  end
+  return string.format("%d.%d", v.major, v.minor)
+end
+
+--- True when the declared compatible series matches both compatibility
+--- constants (OD-1).
+function M.compatible_series_valid()
+  local series = M.COMPATIBLE_SERVER_SERIES
+  return type(series) == "string"
+    and series:match("^%d+%.%d+$") ~= nil
+    and M.version_series(M.MIN_SERVER_VERSION) == series
+    and M.version_series(M.PINNED_SERVER_VERSION) == series
+end
+
+--- Return true when the plugin can auto-select `version`: stable SemVer in
+--- the declared series and >= MIN_SERVER_VERSION.
+function M.server_version_eligible(version)
+  local v = M.parse_semver(version)
+  if not v or v.prerelease ~= nil then
+    return false
+  end
+  if M.version_series(version) ~= M.COMPATIBLE_SERVER_SERIES then
+    return false
+  end
+  return M.version_at_least(version, M.MIN_SERVER_VERSION) == true
 end
 
 --- True only when the server version is parseable and supports Phase 12

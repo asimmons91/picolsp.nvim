@@ -23,8 +23,12 @@ local state = {
   client_info = {}, -- client_id -> { server_version, server_info, budget_versions }
   version_warned = false,
   binary_error_notified = false,
+  update_error_notified = false,
   binary = nil,
+  binary_source = nil,
+  binary_version = nil,
   binary_override = nil,
+  setup_generation = 0,
   format_group = nil,
 }
 
@@ -34,6 +38,7 @@ M._state = state
 M.PLUGIN_VERSION = config.PLUGIN_VERSION
 M.MIN_SERVER_VERSION = config.MIN_SERVER_VERSION
 M.PINNED_SERVER_VERSION = config.PINNED_SERVER_VERSION
+M.COMPATIBLE_SERVER_SERIES = config.COMPATIBLE_SERVER_SERIES
 M.MIN_GLYPH_COMPLETION_SERVER_VERSION = config.MIN_GLYPH_COMPLETION_SERVER_VERSION
 M.SUPPORTED_BUDGET_PROTOCOL_VERSIONS = config.SUPPORTED_BUDGET_PROTOCOL_VERSIONS
 
@@ -129,9 +134,9 @@ local function usable_binary_override()
 end
 
 local function cmd_builder(dispatchers, lsp_config)
-  local path, err = usable_binary_override(), nil
+  local path, err, source, resolved = usable_binary_override(), nil, nil, nil
   if not path then
-    path, err = binary.resolve(state.opts, state.deps)
+    path, err, source, resolved = binary.resolve(state.opts, state.deps)
   end
   if not path then
     if not state.binary_error_notified then
@@ -141,8 +146,18 @@ local function cmd_builder(dispatchers, lsp_config)
     return nil
   end
   state.binary = path
+  if source then
+    state.binary_source = source
+  end
+  if resolved then
+    state.binary_version = resolved
+  end
   local log = binary.log_path(state.opts, state.deps)
-  local hok, herr = binary.append_log_header(log, state.opts, state.deps)
+  local header_version = state.binary_version
+  if not header_version and state.opts.server_version ~= config.LATEST_PATCH_VERSION then
+    header_version = state.opts.server_version
+  end
+  local hok, herr = binary.append_log_header(log, state.opts, state.deps, header_version)
   if not hok then
     notify_warn("could not write log file " .. tostring(log) .. ": " .. tostring(herr))
     log = nil
@@ -1025,6 +1040,7 @@ local function clear_runtime_state()
   state.client_info = {}
   state.version_warned = false
   state.binary_error_notified = false
+  state.update_error_notified = false
   statusline.reset()
 end
 
@@ -1045,13 +1061,60 @@ local function attach_loaded_buffers()
   end
 end
 
+local function schedule_update_check(generation)
+  if
+    not state.opts
+    or state.opts.cmd
+    or not state.opts.auto_download
+    or state.opts.server_version ~= config.LATEST_PATCH_VERSION
+    or state.binary_source == "path"
+  then
+    return
+  end
+  local deps = state.deps
+  local function run()
+    if state.setup_generation ~= generation then
+      return
+    end
+    local ok, path, err, version = pcall(download.check_latest_patch, state.opts, deps)
+    if not ok then
+      err = path
+      path = nil
+      version = nil
+    end
+    if state.setup_generation ~= generation then
+      return
+    end
+    if path then
+      if path ~= state.binary then
+        notify(
+          vim.log.levels.INFO,
+          string.format("PicoLSP: downloaded server v%s; restart PicoLSP to use it", tostring(version or "?"))
+        )
+      end
+    elseif err and not state.update_error_notified then
+      state.update_error_notified = true
+      notify_warn("server update check failed: " .. tostring(err))
+    end
+  end
+  if deps and deps.defer then
+    deps.defer(run)
+  else
+    vim.schedule(run)
+  end
+end
+
 --- Configure and enable the plugin.
 function M.setup(opts)
   opts = config.resolve(opts)
   stop_clients(1000)
   state.opts = opts
   clear_runtime_state()
+  state.setup_generation = (state.setup_generation or 0) + 1
+  local generation = state.setup_generation
   state.binary = nil
+  state.binary_source = nil
+  state.binary_version = nil
   state.binary_override = nil
   statusline.setup_highlights()
 
@@ -1084,9 +1147,11 @@ function M.setup(opts)
   end
 
   -- Eager resolution/auto-download at setup/start; failures never abort setup.
-  local path, err = binary.resolve(opts, state.deps)
+  local path, err, source, resolved = binary.resolve(opts, state.deps)
   if path then
     state.binary = path
+    state.binary_source = source
+    state.binary_version = resolved
   else
     state.binary_error_notified = true
     notify_error(err or "could not resolve PicoLSP server binary")
@@ -1109,6 +1174,7 @@ function M.setup(opts)
     on_exit = on_exit,
   }
   vim.lsp.enable("picolsp")
+  schedule_update_check(generation)
   require("picolsp.commands").register()
   state.setup_done = true
   return M
@@ -1118,12 +1184,18 @@ function M.restart()
   stop_clients(1000)
   clear_runtime_state()
   state.binary = nil
-  local path, err = usable_binary_override(), nil
+  local path, err, source, resolved = usable_binary_override(), nil, nil, nil
   if not path then
-    path, err = binary.resolve(state.opts, state.deps)
+    path, err, source, resolved = binary.resolve(state.opts, state.deps)
   end
   if path then
     state.binary = path
+    if source then
+      state.binary_source = source
+    end
+    if resolved then
+      state.binary_version = resolved
+    end
   else
     state.binary_error_notified = true
     notify_error(err or "could not resolve PicoLSP server binary")
@@ -1147,7 +1219,7 @@ function M.update_server()
   local previous_binary = state.binary
   local previous_override = state.binary_override
   clear_runtime_state()
-  local path, err = download.update(state.opts, state.deps)
+  local path, err, resolved_version = download.update(state.opts, state.deps)
   if not path then
     notify_error("server update failed: " .. tostring(err))
     state.binary_override = previous_override
@@ -1162,7 +1234,13 @@ function M.update_server()
   end
   state.binary = path
   state.binary_override = path
-  notify(vim.log.levels.INFO, string.format("PicoLSP server updated to v%s", state.opts.server_version))
+  state.binary_source = "cache"
+  state.binary_version = resolved_version
+    or (state.opts.server_version ~= config.LATEST_PATCH_VERSION and state.opts.server_version or nil)
+  notify(
+    vim.log.levels.INFO,
+    string.format("PicoLSP server updated to v%s", tostring(state.binary_version or state.opts.server_version))
+  )
   -- Recreate clients against the new binary (the old process was stopped so
   -- Windows can replace the executable) and refresh statusline state.
   attach_loaded_buffers()
@@ -1258,8 +1336,11 @@ end
 function M.info_lines()
   local lines = {
     string.format("PicoLSP plugin version: %s", config.PLUGIN_VERSION),
+    string.format("Compatible server series: %s", config.COMPATIBLE_SERVER_SERIES),
     string.format("Minimum server version: %s", config.MIN_SERVER_VERSION),
-    string.format("Pinned/configured server version: %s", state.opts.server_version),
+    string.format("Pinned baseline server version: %s", config.PINNED_SERVER_VERSION),
+    string.format("Configured server version: %s", state.opts.server_version),
+    string.format("Server binary source: %s", state.binary_source or "unknown"),
     string.format("Server binary: %s", state.binary or "not found"),
   }
   local server_version = nil
