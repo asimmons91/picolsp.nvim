@@ -8,6 +8,8 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
 - Added Phase 13 automatic same-series server bugfix updates: declares
   compatible server series `0.6`, defaults `server_version = "latest-patch"`
   with exact SemVer pin/`auto_download = false` opt-out, discovers the latest
@@ -70,7 +72,8 @@ for `1.0.0`.
   Markdown budget breakdown, commands, health check, lint quick fixes + save
   auto-fix, formatter integration with format on save, and version checks.
 
-[Unreleased]: https://github.com/asimmons91/picolsp.nvim/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/asimmons91/picolsp.nvim/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.6.1
 [0.6.0]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.6.0
 [0.5.1]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.5.1
 [0.5.0]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.5.0

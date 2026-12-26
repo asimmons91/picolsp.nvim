@@ -18,7 +18,7 @@
   workflows, `mise.toml`, `.opencode/skills/code-review/SKILL.md`, and
   `README.md`/`CHANGELOG.md`.
 - Current plugin version constants live in `lua/picolsp/config.lua`:
-  `PLUGIN_VERSION` (`0.6.0`), `MIN_SERVER_VERSION` (`0.6.0`),
+  `PLUGIN_VERSION` (`0.6.1`), `MIN_SERVER_VERSION` (`0.6.0`),
   `PINNED_SERVER_VERSION` (`0.6.0`),
   `COMPATIBLE_SERVER_SERIES` (`0.6`), `LATEST_PATCH_VERSION`
   (`latest-patch`), `MIN_GLYPH_COMPLETION_SERVER_VERSION` (`0.6.0`),
