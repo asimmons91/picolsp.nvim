@@ -8,6 +8,10 @@ for `1.0.0`.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+- Requires Neovim 0.11+ and PicoLSP server `0.6.0` or newer; pins server
+  `0.6.0` while keeping budget and editing protocol version 1.
 - Added Phase 11 smart Enter and PICO-8-aware indentation for `pico8` and
   `pico8-lua` buffers with a default-on `smart_enter` setup option: matching
   `end`/`until` insertion for standard block openers, clause indentation,
@@ -55,6 +59,7 @@ for `1.0.0`.
   Markdown budget breakdown, commands, health check, lint quick fixes + save
   auto-fix, formatter integration with format on save, and version checks.
 
-[Unreleased]: https://github.com/asimmons91/picolsp.nvim/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/asimmons91/picolsp.nvim/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.6.0
 [0.5.1]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.5.1
 [0.5.0]: https://github.com/asimmons91/picolsp.nvim/releases/tag/v0.5.0
