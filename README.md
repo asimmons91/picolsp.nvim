@@ -11,16 +11,19 @@ built-in `vim.lsp.config()` / `vim.lsp.enable()` and has no dependency on
   downloaded from a verified GitHub Release (enabled by default)
 - For verified downloads: `curl` and `tar` (Linux/Darwin) or `unzip` (Windows)
 
-The plugin version is `0.6.0` and requires PicoLSP server `0.6.0` or newer
-(older servers still enable standard LSP features with custom budget features
-disabled).
+The plugin version is `0.6.0` and requires PicoLSP server `0.6.0` or newer.
+It follows stable `0.6.x` server patch releases automatically within its
+declared compatible series `0.6`; server `0.7.x`/`1.x` releases require a new
+plugin release. Older servers still enable standard LSP features with custom
+budget features disabled.
 
 ## Installation
 
 This repository is the standalone Neovim plugin for
 [PicoLSP](https://github.com/asimmons91/picolsp). The language server remains
 in the PicoLSP repository; the plugin can find an existing server binary or
-download and checksum-verify the pinned server release automatically.
+download and checksum-verify the latest compatible server bugfix release
+automatically.
 
 ### lazy.nvim (recommended)
 
@@ -33,10 +36,10 @@ return {
   main = 'picolsp',
   ft = { 'pico8', 'pico8-lua' },
   opts = {
-    -- auto_download = true,     -- default: fetch verified server if missing
+    -- auto_download = true,       -- default: fetch/update verified server releases
     -- cmd = '/absolute/path/to/picolsp', -- use a local server instead
     -- pico8_cmd = '/path/to/pico8',       -- PICO-8 executable for run_cart()
-    -- server_version = '0.6.0',  -- pinned release version
+    -- server_version = 'latest-patch', -- latest 0.6.x patch, or exact e.g. '0.6.0'
     -- lua_attachment = 'auto',   -- auto | always | never
     -- format_on_save = true,     -- format attached buffers before write
     -- fix_on_save = true,        -- apply safe lint auto-fixes before formatting
@@ -59,12 +62,17 @@ return {
   example `cmd = { 'PicoLSPInfo', 'PicoLSPUpdate' }`) or use `lazy = false`
   if you want commands available before opening a PICO-8 file.
 - `opts` is passed to `require('picolsp').setup(opts)` automatically.
-- By default `auto_download = true`: when no local/cached server is found,
-  the plugin downloads and SHA-256 verifies the pinned server release from
-  `asimmons91/picolsp`. Set `auto_download = false` to disable network
-  downloads and require `picolsp` on `PATH`, `cmd`, or the cache.
-- `:PicoLSPUpdate` explicitly re-downloads the configured server version.
-  `opts.cmd` is never overwritten.
+- By default `auto_download = true` and `server_version = 'latest-patch'`:
+  the plugin resolves the latest stable `0.6.x` server patch from the
+  compatible series, downloads and SHA-256/version-verifies it when needed,
+  and reuses verified cached binaries. A background startup check (cached
+  24 hours) downloads newer compatible patches for the next restart without
+  blocking startup. Set `auto_download = false` to disable network checks and
+  downloads and use the pinned baseline/exact version from cache; set an
+  exact SemVer `server_version` (for example `'0.6.0'`) to pin it exactly.
+- `:PicoLSPUpdate` explicitly resolves and downloads the latest compatible
+  patch (or the configured exact version), verifies it, swaps atomically, and
+  restarts active clients. `opts.cmd` is never overwritten.
 
 ### Manual runtimepath install
 
@@ -151,9 +159,10 @@ return {
   filetypes are needed. Use `lazy = false` or `cmd` triggers if you want
   setup and commands available before opening a PICO-8 file.
 - Mason does not package `picolsp`; the plugin's default `auto_download = true`
-  fetches the pinned verified server release when no local binary is found.
+  fetches the latest verified compatible `0.6.x` server patch when no local
+  binary is found and checks for newer compatible patches in the background.
   Set `cmd` or put `picolsp` on `PATH` to use a local server, or set
-  `auto_download = false` to disable downloads.
+  `auto_download = false` to disable network checks/downloads.
 - LazyVim's default LSP mappings (`K`, `gd`, `<leader>ca`, `<leader>cr`, ...)
   attach through its normal `LspAttach` hook; no PicoLSP-specific LSP setup is
   needed. The keys above avoid LazyVim defaults.
@@ -197,35 +206,52 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 
 1. `opts.cmd` explicit server binary path.
 2. `picolsp` executable on `PATH` (covers Mason or system installs).
-3. Cached `stdpath('data')/picolsp/0.6.0/picolsp[.exe]`.
-4. If `auto_download = true` (default), download and verify the
-   pinned/configured version from GitHub Releases (see below); if disabled,
-   show an error with install instructions. Discovery/download failure never
-   prevents Neovim from starting.
+3. Cached `stdpath('data')/picolsp/<version>/picolsp[.exe]`: highest verified
+   compatible `0.6.x` patch for `latest-patch` (or the exact configured
+   version; pinned baseline when `auto_download = false`).
+4. If `auto_download = true` (default), resolve and download the latest
+   compatible patch (or exact configured version) from GitHub Releases (see
+   below); if disabled, show an error with install instructions. Discovery/
+   download failure never prevents Neovim from starting.
 
 ### Download contract and security
 
-Downloads use HTTPS from
-`https://github.com/asimmons91/picolsp/releases/download/v0.6.0/`:
+Discovery uses the public GitHub Releases API
+(`https://api.github.com/repos/asimmons91/picolsp/releases?per_page=100`),
+filtering to stable `v0.6.x` tags `>= 0.6.0` with matching host assets and no
+prerelease/draft tags; metadata is cached for 24 hours and offline/API
+failures fall back to the verified cache/pinned baseline. No auth token is
+required or stored.
 
-- `picolsp_0.6.0_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
+Downloads use HTTPS from
+`https://github.com/asimmons91/picolsp/releases/download/v<version>/`:
+
+- `picolsp_<version>_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
   Windows (`goos` = `linux|darwin|windows`, `goarch` = `amd64|arm64`).
 - `checksums.txt` lists `<64-hex-sha256>  <asset-filename>` lines.
 - The archive SHA-256 is verified with `vim.fn.sha256` against `checksums.txt`
   before extraction. Missing checksum entries or mismatches fail closed and
-  delete temporary files.
+  delete temporary files; an incomplete newest patch is skipped to the next
+  eligible lower patch, with pinned-baseline fallback.
 - The archive is extracted into a temporary directory under the cache with
   `tar`/`unzip`; the extracted `picolsp[.exe]` is optionally checked against a
-  published binary checksum line, marked executable, and atomically swapped
-  into `<cache>/0.6.0/picolsp[.exe]`. A failed check or extraction leaves
-  any previous binary intact.
-- Other cached versions and unrelated temporary directories are left intact;
-  only this install's temporary download/extract directory and lock are cleaned.
-- `auto_download` runs only during setup/start when no binary exists; there
-  are no background loops or silent self-updates. It is enabled by default;
-  set `auto_download = false` to prevent network downloads.
-  `:PicoLSPUpdate` explicitly re-downloads the configured/pinned version with
-  verification. If `opts.cmd` is set, update refuses and reports the override.
+  published binary checksum line, marked executable, verified with
+  `<binary> version --json` (selected version, schema v1, PICO-8 `0.2.7`,
+  compatible budget protocol), and atomically swapped into
+  `<cache>/<version>/picolsp[.exe]`. A failed check or extraction leaves any
+  previous binary intact.
+- Retention keeps the active, baseline, and at most one previous verified
+  patch version; older version directories are pruned. Unrelated temporary
+  directories are left intact.
+- `auto_download` resolves/downloads when needed during startup and schedules
+  one bounded background metadata check per session when the 24h cache is
+  stale; newer compatible patches download in the background and activate on
+  the next server start/restart. There are no persistent background loops or
+  silent plugin self-updates. Set `auto_download = false` to disable network
+  checks/downloads and use the pinned baseline/exact cached version.
+  `:PicoLSPUpdate` resolves/downloads the latest compatible patch (or exact
+  configured version) immediately, swaps, and restarts clients. If `opts.cmd`
+  is set, update refuses and reports the override.
 
 Server stderr/logs are appended to `opts.log_file` or
 `stdpath('cache')/picolsp/picolsp.log`; each session starts with a timestamped
@@ -240,8 +266,8 @@ No default keybindings are installed. User commands:
 | `:PicoLSPRestart` | Restart the PicoLSP language client. |
 | `:PicoLSPLog` | Open the server log file. |
 | `:PicoLSPBudget` | Open the Markdown budget breakdown for the active buffer. |
-| `:PicoLSPInfo` | Show plugin, server, PICO-8, and budget protocol versions. |
-| `:PicoLSPUpdate` | Download/verify and swap the configured server version. |
+| `:PicoLSPInfo` | Show plugin/server/PICO-8/protocol versions, compatible series, and binary source. |
+| `:PicoLSPUpdate` | Resolve, download/verify, swap, and restart on the latest compatible patch or configured exact version. |
 | `:PicoLSPEnableLua` | Switch the current buffer to filetype `pico8-lua` and attach. |
 
 Suggested mappings:
@@ -536,10 +562,10 @@ server's `experimental.picolsp.budget.versions` capability:
 
 ## Health check and tests
 
-`:checkhealth picolsp` reports setup status, `.p8` filetype detection
-registration, the `.lua` detection policy, PicoLSP LSP config/enabled state,
-the resolved binary and server version, active clients, log path, and stored
-snapshot count.
+`:checkhealth picolsp` reports setup status, compatible server series,
+`.p8` filetype detection registration, the `.lua` detection policy, PicoLSP
+LSP config/enabled state, the resolved binary/source and server version,
+active clients, log path, and stored snapshot count.
 
 Run the headless unit tests from this repository root:
 
@@ -568,9 +594,11 @@ Git-ignored `test-bin/` directory (Linux/macOS). `mise run test` runs the same
 headless command with `mise.toml`'s pinned Neovim version after you export the
 two server variables.
 
-The tests cover configuration/SemVer helpers, downloader and checksum
-verification (using a fake archive and mocked downloader), PATH/cmd/cache
-binary resolution, statusline formatting/selection, breakdown Markdown,
+The tests cover configuration/SemVer/Phase 13 series helpers, GitHub Releases
+discovery/cache/filtering/fallback, downloader/checksum/version-JSON
+verification (using fake archives and mocked downloader/API deps), cache
+retention, PATH/cmd/cache/latest-patch binary resolution, background update
+checking, statusline formatting/selection, breakdown Markdown,
 filetype/ftdetect detection (`pico8-lua` versus `lua`), health-check output,
 and real-server integration over stdio (filetype detection, settings,
 statusline, commands, opt-in, restart, version mismatch handling, and

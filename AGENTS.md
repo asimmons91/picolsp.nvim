@@ -20,7 +20,8 @@
 - Current plugin version constants live in `lua/picolsp/config.lua`:
   `PLUGIN_VERSION` (`0.6.0`), `MIN_SERVER_VERSION` (`0.6.0`),
   `PINNED_SERVER_VERSION` (`0.6.0`),
-  `MIN_GLYPH_COMPLETION_SERVER_VERSION` (`0.6.0`),
+  `COMPATIBLE_SERVER_SERIES` (`0.6`), `LATEST_PATCH_VERSION`
+  (`latest-patch`), `MIN_GLYPH_COMPLETION_SERVER_VERSION` (`0.6.0`),
   `SUPPORTED_BUDGET_PROTOCOL_VERSIONS` (`{ 1 }`),
   `SUPPORTED_EDITING_PROTOCOL_VERSIONS` (`{ 1 }`), and
   `TARGET_PICO8_VERSION` (`0.2.7`). Release tags are `vX.Y.Z`
@@ -90,15 +91,30 @@
   `MIN_SERVER_VERSION`, `PINNED_SERVER_VERSION`, and
   `SUPPORTED_BUDGET_PROTOCOL_VERSIONS` only when server compatibility/pinning
   changes. Use Semantic Versioning and Keep a Changelog.
-- **Server binary resolution/download contract:** resolution order is
-  `opts.cmd` → `picolsp` on `PATH` → cached `stdpath('data')/picolsp/<version>/`
-  → verified release download when `auto_download` is true (default); a
-  failed discovery/download must not prevent Neovim from starting. Downloads
-  use HTTPS release assets + `checksums.txt` SHA-256 verification, fail
-  closed on missing/mismatched entries, clean temporary files, and never
-  weaken verification. `:PicoLSPUpdate` re-downloads the configured version
-  with verification but must refuse to overwrite an explicit `opts.cmd`;
-  no silent background updates or loops.
+- **Server binary resolution/download contract (Phase 13):** resolution order
+  is `opts.cmd` → `picolsp` on `PATH` → cached highest compatible
+  `stdpath('data')/picolsp/<version>/` (pinned baseline/exact cache when
+  `auto_download = false` or exact pin) → verified release download when
+  `auto_download` is true (default); a failed discovery/download must not
+  prevent Neovim from starting. The plugin declares
+  `COMPATIBLE_SERVER_SERIES` (`0.6`) validated against
+  `MIN_SERVER_VERSION`/`PINNED_SERVER_VERSION`; default
+  `server_version = "latest-patch"` selects the latest stable same-series
+  patch `>= MIN_SERVER_VERSION` via the public GitHub Releases API (24h
+  metadata cache, no auth token), while exact SemVer pins remain exact.
+  Server minor/major releases require a new plugin release updating the
+  declared series. Downloads use HTTPS release assets + `checksums.txt`
+  SHA-256 verification + safe extraction + extracted binary `version --json`
+  validation, fail closed on missing/mismatched entries, skip incomplete
+  candidates to the next lower eligible patch/baseline, clean temporary
+  files, and never weaken verification. Cache retention keeps active,
+  baseline, and at most one previous verified patch. Startup schedules one
+  bounded asynchronous check for newer compatible patches and activates them
+  on the next server start/restart; no persistent loops or silent plugin
+  self-updates. `:PicoLSPUpdate` resolves/downloads the latest compatible
+  patch (or exact configured version), swaps and restarts clients, reports
+  the actual version, and must refuse to overwrite an explicit `opts.cmd`;
+  `opts.cmd`/`PATH` overrides remain authoritative and skip discovery.
 - **Filetype/attachment behavior:** `.p8` is `pico8`; workspace `.lua` files
   use `pico8-lua` under `lua_attachment = "auto"`; keep `auto`/`always`/
   `never` semantics and plain-Lua/LuaLS coexistence from README intact. Do

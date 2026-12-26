@@ -5,6 +5,9 @@ local sha256_lua = require("picolsp.sha256")
 local M = {}
 
 M.RELEASES_URL = "https://github.com/asimmons91/picolsp/releases/download"
+M.RELEASES_API_URL = "https://api.github.com/repos/asimmons91/picolsp/releases?per_page=100"
+M.RELEASES_MAX_PAGES = 5
+M.METADATA_TTL_SECONDS = 24 * 60 * 60
 
 M.SYSTEM_TIMEOUT_MS = 15000
 M.HTTP_TIMEOUT_MS = 120000
@@ -51,6 +54,12 @@ local function default_deps()
     end,
     system = function(cmd)
       return vim.system(cmd, { timeout = M.SYSTEM_TIMEOUT_MS }):wait(M.SYSTEM_TIMEOUT_MS)
+    end,
+    now = function()
+      return os.time()
+    end,
+    defer = function(fn)
+      vim.schedule(fn)
     end,
     http_get = function(url, dest)
       local result = vim.system({
@@ -298,6 +307,25 @@ function M.cache_path(version, deps)
   return M.cache_root(deps) .. "/" .. version .. "/" .. exe
 end
 
+--- Return the highest compatible verified version already present in cache.
+function M.latest_cached_version(deps)
+  deps = deps or default_deps()
+  local root = M.cache_root(deps)
+  local names = deps.list_dir(root)
+  local best = nil
+  for _, name in ipairs(names) do
+    if config.server_version_eligible(name) and deps.is_dir(root .. "/" .. name) then
+      local target = M.cache_path(name, deps)
+      if deps.exists(target) and deps.executable(target) then
+        if best == nil or (config.compare_versions(name, best) or 0) > 0 then
+          best = name
+        end
+      end
+    end
+  end
+  return best
+end
+
 --- Parse checksums.txt into filename -> lowercase sha256 map.
 function M.parse_checksums(text)
   local out = {}
@@ -459,6 +487,375 @@ local function fail_cleanup(deps, tmpdir, message)
   return nil, message
 end
 
+local function non_negative_int_text(text)
+  return text == "0" or text:match("^[1-9]%d*$") ~= nil
+end
+
+--- Parse a stable release tag `vMAJOR.MINOR.PATCH` to its version string.
+-- Prerelease/build/non-SemVer tags return nil.
+function M.parse_release_tag(tag)
+  if type(tag) ~= "string" then
+    return nil
+  end
+  local major, minor, patch = tag:match("^v(%d+)%.(%d+)%.(%d+)$")
+  if not major or not non_negative_int_text(major) or not non_negative_int_text(minor) or not non_negative_int_text(patch) then
+    return nil
+  end
+  return major .. "." .. minor .. "." .. patch
+end
+
+local function normalize_releases(raw)
+  if type(raw) ~= "table" then
+    return nil
+  end
+  local out = {}
+  for _, release in ipairs(raw) do
+    if type(release) == "table" and type(release.tag_name) == "string" then
+      local assets = {}
+      local assets_present
+      if type(release.assets_present) == "boolean" then
+        assets_present = release.assets_present
+      else
+        assets_present = type(release.assets) == "table"
+      end
+      if type(release.assets) == "table" then
+        for _, asset in ipairs(release.assets) do
+          if type(asset) == "string" then
+            assets[#assets + 1] = asset
+          elseif type(asset) == "table" and type(asset.name) == "string" then
+            assets[#assets + 1] = asset.name
+          end
+        end
+      end
+      out[#out + 1] = {
+        tag_name = release.tag_name,
+        draft = release.draft == true,
+        prerelease = release.prerelease == true,
+        assets = assets,
+        assets_present = assets_present,
+      }
+    end
+  end
+  return out
+end
+
+function M.metadata_cache_path(deps)
+  deps = deps or default_deps()
+  return M.cache_root(deps) .. "/.release-metadata-" .. config.COMPATIBLE_SERVER_SERIES .. ".json"
+end
+
+local function read_metadata_cache(path, deps)
+  local data = deps.read_file(path)
+  if not data then
+    return nil
+  end
+  local ok, decoded = pcall(vim.json.decode, data)
+  if
+    not ok
+    or type(decoded) ~= "table"
+    or type(decoded.checked_at) ~= "number"
+    or decoded.series ~= config.COMPATIBLE_SERVER_SERIES
+  then
+    return nil
+  end
+  local releases = normalize_releases(decoded.releases)
+  if not releases then
+    return nil
+  end
+  return { checked_at = decoded.checked_at, releases = releases }
+end
+
+--- Discover server release metadata from GitHub Releases API or a fresh cache.
+-- Returns releases, err. On API failure an older valid cache is returned as a
+-- stale fallback along with the error for logging.
+function M.discover_releases(deps)
+  deps = deps or default_deps()
+  local cache_path = M.metadata_cache_path(deps)
+  local cached = read_metadata_cache(cache_path, deps)
+  local now = deps.now and deps.now() or os.time()
+  if cached and cached.checked_at <= now and (now - cached.checked_at) <= M.METADATA_TTL_SECONDS then
+    return cached.releases, nil
+  end
+  local root = M.cache_root(deps)
+  local ok, merr = deps.mkdir(root)
+  if not ok then
+    if cached then
+      return cached.releases, merr
+    end
+    return nil, merr
+  end
+  local releases = {}
+  local page = 1
+  while page <= M.RELEASES_MAX_PAGES do
+    local url = M.RELEASES_API_URL
+    if page > 1 then
+      url = url .. "&page=" .. page
+    end
+    local tmp = root .. "/.releases-" .. id_suffix() .. ".json"
+    local dlok, dlerr = deps.http_get(url, tmp)
+    if not dlok then
+      pcall(deps.remove, tmp)
+      if cached then
+        return cached.releases, dlerr or "failed to fetch release metadata"
+      end
+      return nil, dlerr or "failed to fetch release metadata"
+    end
+    local text, rerr = deps.read_file(tmp)
+    pcall(deps.remove, tmp)
+    if not text then
+      if cached then
+        return cached.releases, rerr or "failed to read release metadata"
+      end
+      return nil, rerr or "failed to read release metadata"
+    end
+    local decode_ok, decoded = pcall(vim.json.decode, text)
+    local page_releases = decode_ok and normalize_releases(decoded) or nil
+    if not page_releases then
+      local parse_err = "invalid GitHub Releases API response"
+      if cached then
+        return cached.releases, parse_err
+      end
+      return nil, parse_err
+    end
+    for _, release in ipairs(page_releases) do
+      releases[#releases + 1] = release
+    end
+    if #page_releases < 100 then
+      break
+    end
+    page = page + 1
+  end
+  local entry = {
+    checked_at = now,
+    series = config.COMPATIBLE_SERVER_SERIES,
+    releases = releases,
+  }
+  local write_ok, werr = deps.write_file(cache_path, vim.json.encode(entry))
+  if not write_ok then
+    -- Discovery still succeeded; cache failure is not fatal.
+    return releases, werr
+  end
+  return releases, nil
+end
+
+--- Return eligible stable patches in numeric descending order.
+function M.latest_candidates(deps)
+  deps = deps or default_deps()
+  local releases, derr = M.discover_releases(deps)
+  if not releases then
+    return {}, derr
+  end
+  local goos = deps.goos()
+  local goarch = deps.goarch()
+  local seen = {}
+  local candidates = {}
+  for _, release in ipairs(releases) do
+    if not release.draft and not release.prerelease then
+      local version = M.parse_release_tag(release.tag_name)
+      if version and config.server_version_eligible(version) and not seen[version] then
+        local eligible = true
+        if release.assets_present then
+          local asset = M.asset_name(version, goos, goarch)
+          local has_asset = false
+          local has_checksums = false
+          for _, name in ipairs(release.assets) do
+            if name == "checksums.txt" then
+              has_checksums = true
+            elseif asset and name == asset then
+              has_asset = true
+            end
+          end
+          eligible = asset ~= nil and has_checksums and has_asset
+        end
+        if eligible then
+          seen[version] = true
+          candidates[#candidates + 1] = version
+        end
+      end
+    end
+  end
+  table.sort(candidates, function(a, b)
+    return config.compare_versions(a, b) > 0
+  end)
+  return candidates, derr
+end
+
+--- Resolve configured server_version (`latest-patch` or exact SemVer).
+function M.resolve_version(opts, deps)
+  opts = opts or config.resolve({})
+  deps = deps or default_deps()
+  local requested = opts.server_version or config.LATEST_PATCH_VERSION
+  if requested == config.LATEST_PATCH_VERSION then
+    local candidates, derr = M.latest_candidates(deps)
+    if #candidates > 0 then
+      return candidates[1], nil
+    end
+    if derr then
+      return nil, derr
+    end
+    return config.PINNED_SERVER_VERSION, nil
+  end
+  local verr = M.validate_version(requested)
+  if verr then
+    return nil, verr
+  end
+  return requested, nil
+end
+
+local function skippable_candidate_error(err)
+  return type(err) == "string" and err:find("checksums.txt has no entry", 1, true) ~= nil
+end
+
+--- Resolve and ensure the latest compatible patch (latest-patch mode).
+-- Returns path, err, source, version.
+function M.resolve_latest(opts, deps)
+  opts = opts or config.resolve({})
+  deps = deps or default_deps()
+  local cached_latest = M.latest_cached_version(deps)
+  if cached_latest then
+    return M.cache_path(cached_latest, deps), nil, "cache", cached_latest
+  end
+  local candidates, discovery_err = M.latest_candidates(deps)
+  local last_err = discovery_err
+  for _, version in ipairs(candidates) do
+    local cached = M.cache_path(version, deps)
+    if deps.exists(cached) and deps.executable(cached) then
+      return cached, nil, "cache", version
+    end
+    if opts.auto_download then
+      local copy = vim.deepcopy(opts)
+      copy.server_version = version
+      local path, err = M.ensure(copy, deps)
+      if path then
+        return path, nil, "download", version
+      end
+      last_err = err
+      if not skippable_candidate_error(err) then
+        break
+      end
+    else
+      last_err = "server binary not found (wanted version " .. version .. ")"
+    end
+  end
+  local baseline = config.PINNED_SERVER_VERSION
+  local cached_baseline = M.cache_path(baseline, deps)
+  if deps.exists(cached_baseline) and deps.executable(cached_baseline) then
+    return cached_baseline, nil, "cache", baseline
+  end
+  if opts.auto_download then
+    local copy = vim.deepcopy(opts)
+    copy.server_version = baseline
+    local path, err = M.ensure(copy, deps)
+    if path then
+      return path, nil, "download", baseline
+    end
+    if err then
+      last_err = err
+    end
+  end
+  return nil,
+    last_err or ("could not resolve a compatible PicoLSP server in series " .. config.COMPATIBLE_SERVER_SERIES),
+    "missing",
+    nil
+end
+
+--- Check/download a newer compatible patch for background startup updates.
+-- Returns path, err, version. Existing cached versions are returned as-is.
+function M.check_latest_patch(opts, deps)
+  opts = opts or config.resolve({})
+  deps = deps or default_deps()
+  local candidates, discovery_err = M.latest_candidates(deps)
+  local last_err = discovery_err
+  for _, version in ipairs(candidates) do
+    local cached = M.cache_path(version, deps)
+    if deps.exists(cached) and deps.executable(cached) then
+      return cached, nil, version
+    end
+    local copy = vim.deepcopy(opts)
+    copy.server_version = version
+    local path, err = M.ensure(copy, deps)
+    if path then
+      return path, nil, version
+    end
+    last_err = err
+    if not skippable_candidate_error(err) then
+      return nil, err, version
+    end
+  end
+  return nil, last_err or "no eligible server release found", nil
+end
+
+local function validate_extracted_binary(extracted_bin, version, deps)
+  local result = deps.system({ extracted_bin, "version", "--json" })
+  if not result or result.code ~= 0 then
+    return nil, "could not verify extracted PicoLSP server version"
+  end
+  local ok, decoded = pcall(vim.json.decode, result.stdout or "")
+  if not ok or type(decoded) ~= "table" then
+    return nil, "extracted PicoLSP server returned invalid version JSON"
+  end
+  if
+    decoded.schemaVersion ~= 1
+    or decoded.serverVersion ~= version
+    or decoded.pico8Version ~= config.TARGET_PICO8_VERSION
+  then
+    return nil,
+      string.format(
+        "extracted PicoLSP server version mismatch: expected %s (target PICO-8 %s), got %s (schema %s, PICO-8 %s)",
+        version,
+        config.TARGET_PICO8_VERSION,
+        tostring(decoded.serverVersion),
+        tostring(decoded.schemaVersion),
+        tostring(decoded.pico8Version)
+      )
+  end
+  if
+    type(decoded.budgetProtocolVersions) ~= "table"
+    or config.highest_common_version(config.SUPPORTED_BUDGET_PROTOCOL_VERSIONS, decoded.budgetProtocolVersions) == nil
+  then
+    return nil, "extracted PicoLSP server has no compatible budget protocol version"
+  end
+  return true
+end
+
+local function prune_cache(root, active_version, deps)
+  local names = deps.list_dir(root)
+  local versions = {}
+  for _, name in ipairs(names) do
+    if M.validate_version(name) == nil and deps.is_dir(root .. "/" .. name) then
+      versions[#versions + 1] = name
+    end
+  end
+  local keep = {
+    [active_version] = true,
+    [config.PINNED_SERVER_VERSION] = true,
+  }
+  local previous = nil
+  for _, name in ipairs(versions) do
+    if not keep[name] then
+      local cmp = config.compare_versions(name, active_version)
+      if
+        cmp
+        and cmp < 0
+        and config.version_series(name) == config.COMPATIBLE_SERVER_SERIES
+        and config.version_at_least(name, config.MIN_SERVER_VERSION) == true
+      then
+        if previous == nil or (config.compare_versions(name, previous) or 0) > 0 then
+          previous = name
+        end
+      end
+    end
+  end
+  if previous then
+    keep[previous] = true
+  end
+  for _, name in ipairs(versions) do
+    if not keep[name] then
+      pcall(deps.remove, root .. "/" .. name)
+    end
+  end
+end
+
 local function install_locked(version, goos, asset, ext, root, deps)
   local tmpdir = root .. "/.tmp-" .. version .. "-" .. id_suffix()
   local ok, merr = deps.mkdir(tmpdir)
@@ -539,6 +936,10 @@ local function install_locked(version, goos, asset, ext, root, deps)
       return fail_cleanup(deps, tmpdir, cerr)
     end
   end
+  local vok, verr = validate_extracted_binary(extracted_bin, version, deps)
+  if not vok then
+    return fail_cleanup(deps, tmpdir, verr)
+  end
 
   local target = M.cache_path(version, deps)
   local target_dir = vim.fs.dirname(target)
@@ -575,6 +976,7 @@ local function install_locked(version, goos, asset, ext, root, deps)
     pcall(deps.remove, backup)
   end
   pcall(deps.remove, tmpdir)
+  prune_cache(root, version, deps)
   return target
 end
 
@@ -582,7 +984,14 @@ end
 function M.install(opts, deps)
   deps = deps or default_deps()
   opts = opts or config.resolve({})
-  local version = opts.server_version or config.PINNED_SERVER_VERSION
+  local version = opts.server_version or config.LATEST_PATCH_VERSION
+  if version == config.LATEST_PATCH_VERSION then
+    local resolved, rerr = M.resolve_version(opts, deps)
+    if not resolved then
+      return nil, rerr
+    end
+    version = resolved
+  end
   local verr = M.validate_version(version)
   if verr then
     return nil, verr
@@ -624,7 +1033,36 @@ end
 function M.ensure(opts, deps)
   deps = deps or default_deps()
   opts = opts or config.resolve({})
-  local version = opts.server_version or config.PINNED_SERVER_VERSION
+  if (opts.server_version or config.LATEST_PATCH_VERSION) == config.LATEST_PATCH_VERSION then
+    local candidates, discovery_err = M.latest_candidates(deps)
+    local last_err = discovery_err
+    for _, version in ipairs(candidates) do
+      local copy = vim.deepcopy(opts)
+      copy.server_version = version
+      local path, err = M.ensure(copy, deps)
+      if path then
+        return path, nil, version
+      end
+      last_err = err
+      if not skippable_candidate_error(err) then
+        break
+      end
+    end
+    local baseline = config.PINNED_SERVER_VERSION
+    local copy = vim.deepcopy(opts)
+    copy.server_version = baseline
+    local path, err = M.ensure(copy, deps)
+    if path then
+      return path, nil, baseline
+    end
+    return nil, err or last_err or ("could not resolve a compatible PicoLSP server in series " .. config.COMPATIBLE_SERVER_SERIES)
+  end
+  local version, rerr = M.resolve_version(opts, deps)
+  if not version then
+    return nil, rerr
+  end
+  opts = vim.deepcopy(opts)
+  opts.server_version = version
   local verr = M.validate_version(version)
   if verr then
     return nil, verr
@@ -638,9 +1076,34 @@ end
 
 --- Explicitly re-download and swap the configured version.
 function M.update(opts, deps)
+  deps = deps or default_deps()
   local copy = vim.deepcopy(opts or config.resolve({}))
+  if (copy.server_version or config.LATEST_PATCH_VERSION) == config.LATEST_PATCH_VERSION then
+    local candidates, discovery_err = M.latest_candidates(deps)
+    local last_err = discovery_err
+    for _, version in ipairs(candidates) do
+      local attempt = vim.deepcopy(copy)
+      attempt.server_version = version
+      attempt.force = true
+      local path, err = M.install(attempt, deps)
+      if path then
+        return path, nil, version
+      end
+      last_err = err
+      if not skippable_candidate_error(err) then
+        return nil, err, version
+      end
+    end
+    return nil, last_err or "no eligible server release found", nil
+  end
+  local version, rerr = M.resolve_version(copy, deps)
+  if not version then
+    return nil, rerr, nil
+  end
+  copy.server_version = version
   copy.force = true
-  return M.install(copy, deps)
+  local path, err = M.install(copy, deps)
+  return path, err, version
 end
 
 return M

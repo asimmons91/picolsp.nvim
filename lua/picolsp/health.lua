@@ -1,4 +1,6 @@
 -- :checkhealth picolsp support.
+local config = require("picolsp.config")
+
 local M = {}
 
 local function filetype_matches(filename, expected)
@@ -30,6 +32,15 @@ function M.check()
   else
     vim.health.warn("filetype detection for .p8 is not registered; run require('picolsp').setup() or open a .p8 file")
   end
+  vim.health.info(
+    string.format(
+      "compatible server series: %s (minimum %s, pinned baseline %s, configured %s)",
+      config.COMPATIBLE_SERVER_SERIES,
+      config.MIN_SERVER_VERSION,
+      config.PINNED_SERVER_VERSION,
+      opts.server_version
+    )
+  )
   if opts.lua_attachment == "auto" then
     vim.health.ok("Lua filetype detection: .lua in a .p8 workspace -> pico8-lua; otherwise lua")
   elseif opts.lua_attachment == "always" then
@@ -62,8 +73,15 @@ function M.check()
   local resolve_opts = vim.deepcopy(opts)
   local auto_download = resolve_opts.auto_download
   -- Health checks should not trigger a network download; report what is
-  -- already available and explain that attach will fetch it when enabled.
+  -- already available (including cached latest patch) and explain that
+  -- attach will fetch it when enabled.
   resolve_opts.auto_download = false
+  if resolve_opts.server_version == config.LATEST_PATCH_VERSION then
+    local ok, cached = pcall(require("picolsp.download").latest_cached_version, init._state.deps)
+    if ok and cached then
+      resolve_opts.server_version = cached
+    end
+  end
   local path, err, source = binary.resolve(resolve_opts, init._state.deps)
   if path then
     vim.health.ok(string.format("server binary resolved from %s: %s", source, path))

@@ -33,42 +33,68 @@ end
 
 --- Resolve the server binary in documented order:
 -- cmd override -> picolsp on PATH -> cached version -> optional download.
--- Returns path, err, source.
+-- Returns path, err, source, resolved_version.
 function M.resolve(opts, deps)
   opts = opts or config.resolve({})
   deps = merge_deps(deps)
   if opts.cmd then
     if not deps.executable(opts.cmd) then
-      return nil, string.format("configured PicoLSP server binary is not executable: %s", opts.cmd), "cmd"
+      return nil, string.format("configured PicoLSP server binary is not executable: %s", opts.cmd), "cmd", nil
     end
-    return opts.cmd, nil, "cmd"
+    return opts.cmd, nil, "cmd", nil
   end
-  local version = opts.server_version or config.PINNED_SERVER_VERSION
-  local verr = download.validate_version(version)
-  if verr then
-    return nil, verr, "cache"
+  local version = opts.server_version or config.LATEST_PATCH_VERSION
+  if version ~= config.LATEST_PATCH_VERSION then
+    local verr = download.validate_version(version)
+    if verr then
+      return nil, verr, "cache", nil
+    end
   end
   local on_path = deps.exepath("picolsp")
   if on_path and on_path ~= "" and deps.executable(on_path) then
-    return on_path, nil, "path"
+    return on_path, nil, "path", nil
+  end
+  if version == config.LATEST_PATCH_VERSION then
+    if not opts.auto_download then
+      local baseline = config.PINNED_SERVER_VERSION
+      local cached = download.cache_path(baseline, deps)
+      if deps.exists(cached) and deps.executable(cached) then
+        return cached, nil, "cache", baseline
+      end
+      return nil,
+        string.format(
+          "PicoLSP server binary not found (wanted version %s). Install picolsp on PATH, set require('picolsp').setup({ cmd = '/path/to/picolsp' }), or enable auto_download = true.",
+          baseline
+        ),
+        "missing",
+        nil
+    end
+    local cached_latest = download.latest_cached_version(deps)
+    if cached_latest then
+      return download.cache_path(cached_latest, deps), nil, "cache", cached_latest
+    end
+    return download.resolve_latest(opts, deps)
   end
   local cached = download.cache_path(version, deps)
   if deps.exists(cached) and deps.executable(cached) then
-    return cached, nil, "cache"
+    return cached, nil, "cache", version
   end
   if opts.auto_download then
-    local path, err = download.ensure(opts, deps)
+    local copy = vim.deepcopy(opts)
+    copy.server_version = version
+    local path, err = download.ensure(copy, deps)
     if path then
-      return path, nil, "download"
+      return path, nil, "download", version
     end
-    return nil, err or "PicoLSP server download failed", "download"
+    return nil, err or "PicoLSP server download failed", "download", nil
   end
   return nil,
     string.format(
       "PicoLSP server binary not found (wanted version %s). Install picolsp on PATH, set require('picolsp').setup({ cmd = '/path/to/picolsp' }), or enable auto_download = true.",
       version
     ),
-    "missing"
+    "missing",
+    nil
 end
 
 --- Run `picolsp version --json` and return the parsed object.
@@ -132,7 +158,7 @@ local function ensure_parent_dir(path, deps)
 end
 
 --- Append a timestamped session header to the server log (created if absent).
-function M.append_log_header(path, opts, deps)
+function M.append_log_header(path, opts, deps, resolved_version)
   deps = merge_deps(deps)
   local ok, err = ensure_parent_dir(path, deps)
   if not ok then
@@ -143,7 +169,7 @@ function M.append_log_header(path, opts, deps)
       "[%s] PicoLSP Neovim plugin %s starting server %s (target PICO-8 %s)\n",
       os.date("!%Y-%m-%dT%H:%M:%SZ"),
       config.PLUGIN_VERSION,
-      (opts and opts.server_version) or config.PINNED_SERVER_VERSION,
+      resolved_version or (opts and opts.server_version) or config.PINNED_SERVER_VERSION,
       config.TARGET_PICO8_VERSION
     )
   local f, oerr = io.open(path, "a")
