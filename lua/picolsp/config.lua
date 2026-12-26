@@ -4,6 +4,7 @@ local M = {}
 M.PLUGIN_VERSION = "0.5.1"
 M.MIN_SERVER_VERSION = "0.5.0"
 M.PINNED_SERVER_VERSION = "0.5.0"
+M.MIN_GLYPH_COMPLETION_SERVER_VERSION = "0.6.0"
 M.SUPPORTED_BUDGET_PROTOCOL_VERSIONS = { 1 }
 M.SUPPORTED_EDITING_PROTOCOL_VERSIONS = { 1 }
 M.TARGET_PICO8_VERSION = "0.2.7"
@@ -18,6 +19,7 @@ M.defaults = {
   format_on_save = true,
   fix_on_save = true,
   smart_enter = true,
+  native_completion = false,
   statusline = { enabled = true, format = nil },
   server_log_level = "warn",
   log_file = nil,
@@ -116,6 +118,12 @@ function M.resolve(opts)
       error("picolsp.setup: smart_enter must be a boolean")
     end
     out.smart_enter = opts.smart_enter
+  end
+  if opts.native_completion ~= nil then
+    if type(opts.native_completion) ~= "boolean" then
+      error("picolsp.setup: native_completion must be a boolean")
+    end
+    out.native_completion = opts.native_completion
   end
   if opts.statusline ~= nil then
     if type(opts.statusline) ~= "table" then
@@ -259,6 +267,12 @@ function M.version_at_least(a, b)
     return nil
   end
   return cmp >= 0
+end
+
+--- True only when the server version is parseable and supports Phase 12
+--- P8SCII glyph completion. Unparseable/dev/old versions return false.
+function M.glyph_completion_supported(server_version)
+  return M.version_at_least(server_version, M.MIN_GLYPH_COMPLETION_SERVER_VERSION) == true
 end
 
 --- Pick the highest common budget protocol version (or nil).

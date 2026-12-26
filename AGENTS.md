@@ -6,11 +6,12 @@
   `vim.lsp.config()` / `vim.lsp.enable()` APIs and has no dependency on
   `nvim-lspconfig`, Mason, or a statusline plugin.
 - Layout: `lua/picolsp/` (`init.lua` setup/LSP client/autocmds/save hook/
-  smart Enter integration, `config.lua` constants/defaults/SemVer/validation,
-  `enter.lua` PICO-8 local classifier/indentexpr/plan validation, `binary.lua`
-  path/cache resolution, `download.lua` verified GitHub Release downloads,
-  `commands.lua`, `filetype.lua`, `health.lua`, `sha256.lua`, `statusline.lua`,
-  `uri.lua`),
+  smart Enter integration/native completion attach lifecycle, `config.lua`
+  constants/defaults/SemVer/validation, `enter.lua` PICO-8 local classifier/
+  indentexpr/plan validation, `completion.lua` opt-in built-in completion
+  trigger/guards/convert shim, `binary.lua` path/cache resolution,
+  `download.lua` verified GitHub Release downloads, `commands.lua`,
+  `filetype.lua`, `health.lua`, `sha256.lua`, `statusline.lua`, `uri.lua`),
   `ftdetect/picolsp.lua` (`pico8` and workspace `pico8-lua` detection),
   `plugin/picolsp.lua` (load guard only), `tests/` (headless Lua unit and
   real-server integration specs), `scripts/download-test-servers.sh`, CI/release
@@ -18,8 +19,10 @@
   `README.md`/`CHANGELOG.md`.
 - Current plugin version constants live in `lua/picolsp/config.lua`:
   `PLUGIN_VERSION` (`0.5.1`), `MIN_SERVER_VERSION` (`0.5.0`),
-  `PINNED_SERVER_VERSION` (`0.5.0`), `SUPPORTED_BUDGET_PROTOCOL_VERSIONS`
-  (`{ 1 }`), `SUPPORTED_EDITING_PROTOCOL_VERSIONS` (`{ 1 }`), and
+  `PINNED_SERVER_VERSION` (`0.5.0`),
+  `MIN_GLYPH_COMPLETION_SERVER_VERSION` (`0.6.0`),
+  `SUPPORTED_BUDGET_PROTOCOL_VERSIONS` (`{ 1 }`),
+  `SUPPORTED_EDITING_PROTOCOL_VERSIONS` (`{ 1 }`), and
   `TARGET_PICO8_VERSION` (`0.2.7`). Release tags are `vX.Y.Z`
   and must match `PLUGIN_VERSION`; the release workflow validates the tag and
   runs the headless tests before creating a GitHub Release.
@@ -50,9 +53,12 @@
   actual test/release/version-pinning behavior; keep docs and workflow in
   sync.
 - PicoLSP server repository `asimmons91/picolsp`:
-  - `docs/specs/PHASE_11.md` — planned smart Enter / PICO-8 indentation
-    behavior and the hybrid plugin-local + optional `picolsp/enter` helper
-    contract (when implementing that phase, follow its Neovim requirements).
+  - `docs/specs/PHASE_11.md` — smart Enter / PICO-8 indentation behavior and
+    the hybrid plugin-local + optional `picolsp/enter` helper contract.
+  - `docs/specs/PHASE_12.md` — P8SCII `p8-*` glyph completion and built-in
+    glyph constants; Neovim requirements are the opt-in `native_completion`
+    feature and LazyVim guidance (§7.4/§7.5), with no dependency or default
+    keymap additions.
   - `docs/PROTOCOL.md` — optional custom budget protocol v1 and capability
     negotiation (`picolsp/budget`, `picolsp.getBudget`).
   - `docs/specs/{formatting,linting,config}.md` and
