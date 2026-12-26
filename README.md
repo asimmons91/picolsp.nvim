@@ -434,6 +434,11 @@ sections, member context, `#include` lines, or `-->8` markers.
 - Supporting servers also resolve PICO-8's built-in button/Shift glyph
   constants (for example `btn(⬆️)`) as numeric constants without
   `undefined-global`.
+- **Manual LazyVim smoke check:** with `native_completion = false`, type
+  `p8-up` in code and in a string, press `<C-Space>` if the popup does not
+  open automatically, accept the glyph item, and verify the full `p8-up` alias
+  is replaced by `⬆️` while non-glyph completions remain absent inside
+  strings/comments.
 
 ## Statusline and budget snapshots
 

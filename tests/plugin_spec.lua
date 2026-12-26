@@ -28,6 +28,14 @@ end
 local function setup_unit(opts)
   require("picolsp").setup(opts)
   vim.lsp.enable("picolsp", false)
+  -- Neovim 0.11/0.12 schedules root_dir start callbacks; flush them and stop
+  -- any stub clients before the next test changes the config.
+  vim.wait(50, function()
+    return false
+  end, 10)
+  for _, client in ipairs(vim.lsp.get_clients({ name = "picolsp" })) do
+    client:stop(true)
+  end
 end
 
 t.test("repeated setup replaces stale settings and capabilities", function()
