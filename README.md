@@ -11,7 +11,7 @@ built-in `vim.lsp.config()` / `vim.lsp.enable()` and has no dependency on
   downloaded from a verified GitHub Release (enabled by default)
 - For verified downloads: `curl` and `tar` (Linux/Darwin) or `unzip` (Windows)
 
-The plugin version is `0.5.1` and requires PicoLSP server `0.5.0` or newer
+The plugin version is `0.6.0` and requires PicoLSP server `0.6.0` or newer
 (older servers still enable standard LSP features with custom budget features
 disabled).
 
@@ -36,7 +36,7 @@ return {
     -- auto_download = true,     -- default: fetch verified server if missing
     -- cmd = '/absolute/path/to/picolsp', -- use a local server instead
     -- pico8_cmd = '/path/to/pico8',       -- PICO-8 executable for run_cart()
-    -- server_version = '0.5.0',  -- pinned release version
+    -- server_version = '0.6.0',  -- pinned release version
     -- lua_attachment = 'auto',   -- auto | always | never
     -- format_on_save = true,     -- format attached buffers before write
     -- fix_on_save = true,        -- apply safe lint auto-fixes before formatting
@@ -197,7 +197,7 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 
 1. `opts.cmd` explicit server binary path.
 2. `picolsp` executable on `PATH` (covers Mason or system installs).
-3. Cached `stdpath('data')/picolsp/0.5.0/picolsp[.exe]`.
+3. Cached `stdpath('data')/picolsp/0.6.0/picolsp[.exe]`.
 4. If `auto_download = true` (default), download and verify the
    pinned/configured version from GitHub Releases (see below); if disabled,
    show an error with install instructions. Discovery/download failure never
@@ -206,9 +206,9 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 ### Download contract and security
 
 Downloads use HTTPS from
-`https://github.com/asimmons91/picolsp/releases/download/v0.5.0/`:
+`https://github.com/asimmons91/picolsp/releases/download/v0.6.0/`:
 
-- `picolsp_0.5.0_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
+- `picolsp_0.6.0_<goos>_<goarch>.tar.gz` on Linux/Darwin, `.zip` on
   Windows (`goos` = `linux|darwin|windows`, `goarch` = `amd64|arm64`).
 - `checksums.txt` lists `<64-hex-sha256>  <asset-filename>` lines.
 - The archive SHA-256 is verified with `vim.fn.sha256` against `checksums.txt`
@@ -217,7 +217,7 @@ Downloads use HTTPS from
 - The archive is extracted into a temporary directory under the cache with
   `tar`/`unzip`; the extracted `picolsp[.exe]` is optionally checked against a
   published binary checksum line, marked executable, and atomically swapped
-  into `<cache>/0.5.0/picolsp[.exe]`. A failed check or extraction leaves
+  into `<cache>/0.6.0/picolsp[.exe]`. A failed check or extraction leaves
   any previous binary intact.
 - Other cached versions and unrelated temporary directories are left intact;
   only this install's temporary download/extract directory and lock are cleaned.
@@ -524,7 +524,7 @@ included files. Breakdown data comes from stored protocol snapshots only.
 On server initialization the plugin checks `serverInfo.version` and the
 server's `experimental.picolsp.budget.versions` capability:
 
-- A server older than `MIN_SERVER_VERSION` (`0.5.0`) or with no common
+- A server older than `MIN_SERVER_VERSION` (`0.6.0`) or with no common
   budget protocol version shows a clear error naming the plugin version,
   required minimum server version, and detected version, and disables custom
   budget features. Standard LSP features (code lens, diagnostics, hover)
@@ -548,8 +548,8 @@ nvim --headless -u tests/minimal_init.lua
 ```
 
 Real-server integration tests use released server binaries. Download a
-PicoLSP `0.5.0` binary from the
-[`v0.5.0` release](https://github.com/asimmons91/picolsp/releases/tag/v0.5.0)
+PicoLSP `0.6.0` binary from the
+[`v0.6.0` release](https://github.com/asimmons91/picolsp/releases/tag/v0.6.0)
 and a `0.4.0` binary from the
 [`v0.4.0` release](https://github.com/asimmons91/picolsp/releases/tag/v0.4.0),
 then point the test environment at them (integration tests are skipped when

@@ -14,7 +14,7 @@ if has_current and has_old then
   require("tests.integration_spec")
 else
   print(
-    "Skipping real-server integration tests; set PICOLSP_TEST_SERVER (0.5.0) and "
+    "Skipping real-server integration tests; set PICOLSP_TEST_SERVER (0.6.0) and "
       .. "PICOLSP_TEST_OLD_SERVER (0.4.0) to server binaries to run them."
   )
 end

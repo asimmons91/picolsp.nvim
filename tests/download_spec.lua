@@ -48,15 +48,15 @@ local function make_zip(dir, archive, files)
 end
 
 t.test("asset naming, cache paths, and checksum parsing", function()
-  t.eq(download.asset_name("0.5.0", "linux", "amd64"), "picolsp_0.5.0_linux_amd64.tar.gz")
-  local name, ext = download.asset_name("0.5.0", "darwin", "arm64")
-  t.eq(name, "picolsp_0.5.0_darwin_arm64.tar.gz")
+  t.eq(download.asset_name("0.6.0", "linux", "amd64"), "picolsp_0.6.0_linux_amd64.tar.gz")
+  local name, ext = download.asset_name("0.6.0", "darwin", "arm64")
+  t.eq(name, "picolsp_0.6.0_darwin_arm64.tar.gz")
   t.eq(ext, ".tar.gz")
-  local wname, wext = download.asset_name("0.5.0", "windows", "amd64")
-  t.eq(wname, "picolsp_0.5.0_windows_amd64.zip")
+  local wname, wext = download.asset_name("0.6.0", "windows", "amd64")
+  t.eq(wname, "picolsp_0.6.0_windows_amd64.zip")
   t.eq(wext, ".zip")
-  t.ok(download.asset_name("0.5.0", "freebsd", "amd64") == nil)
-  t.ok(download.asset_name("0.5.0", "linux", "386") == nil)
+  t.ok(download.asset_name("0.6.0", "freebsd", "amd64") == nil)
+  t.ok(download.asset_name("0.6.0", "linux", "386") == nil)
   t.ok(download.asset_name("../evil", "linux", "amd64") == nil)
   local deps = download.default_deps()
   deps.stdpath_data = function()
@@ -65,11 +65,11 @@ t.test("asset naming, cache paths, and checksum parsing", function()
   deps.is_windows = function()
     return false
   end
-  t.eq(download.cache_path("0.5.0", deps), "/data/picolsp/0.5.0/picolsp")
+  t.eq(download.cache_path("0.6.0", deps), "/data/picolsp/0.6.0/picolsp")
   deps.is_windows = function()
     return true
   end
-  t.eq(download.cache_path("0.5.0", deps), "/data/picolsp/0.5.0/picolsp.exe")
+  t.eq(download.cache_path("0.6.0", deps), "/data/picolsp/0.6.0/picolsp.exe")
   local hash = string.rep("a", 64)
   local parsed = download.parse_checksums(hash .. "  asset.tar.gz\n" .. string.rep("B", 64) .. " checksums.txt\r\nbad line\n")
   t.eq(parsed["asset.tar.gz"], hash)
@@ -89,19 +89,19 @@ t.test("download rejects unsafe server version paths", function()
     ".",
     "..",
     "../escape",
-    "0.5.0/other",
-    "0.5.0\\other",
+    "0.6.0/other",
+    "0.6.0\\other",
     "CON",
-    "0.5.0..1",
-    "0.5.0-.",
-    "0.5.0-rc..1",
+    "0.6.0..1",
+    "0.6.0-.",
+    "0.6.0-rc..1",
     "0.4",
   }) do
     local verr = download.validate_version(bad_version)
     t.ok(verr ~= nil, "expected invalid version: " .. bad_version)
     t.match(verr, "invalid server version", "version validation message: " .. bad_version)
   end
-  t.eq(download.validate_version("0.5.0"), nil)
+  t.eq(download.validate_version("0.6.0"), nil)
   t.eq(download.validate_version("1.2.3-rc.1+build.5"), nil)
   local bad = config.resolve({ server_version = "../escape" })
   local path, err = download.ensure(bad, deps)
@@ -137,7 +137,7 @@ t.test("binary resolution order and version info", function()
     return calls.exists_ok and calls.exists_ok[path] == true or false
   end
   calls.on_path = "/usr/bin/picolsp"
-  calls.exec_ok = { ["/custom/picolsp"] = true, ["/usr/bin/picolsp"] = true, ["/data/picolsp/0.5.0/picolsp"] = true }
+  calls.exec_ok = { ["/custom/picolsp"] = true, ["/usr/bin/picolsp"] = true, ["/data/picolsp/0.6.0/picolsp"] = true }
   local opts = config.resolve({ cmd = "/custom/picolsp" })
   local path, err, source = binary.resolve(opts, deps)
   t.eq(path, "/custom/picolsp")
@@ -155,9 +155,9 @@ t.test("binary resolution order and version info", function()
   t.eq(source, "path")
   -- Cache next.
   calls.on_path = nil
-  calls.exists_ok = { ["/data/picolsp/0.5.0/picolsp"] = true }
+  calls.exists_ok = { ["/data/picolsp/0.6.0/picolsp"] = true }
   path, err, source = binary.resolve(opts, deps)
-  t.eq(path, "/data/picolsp/0.5.0/picolsp")
+  t.eq(path, "/data/picolsp/0.6.0/picolsp")
   t.eq(source, "cache")
   -- Missing with auto_download disabled yields install instructions.
   calls.exists_ok = {}
@@ -183,14 +183,14 @@ t.test("binary resolution order and version info", function()
     calls.version_cmd = cmd
     return {
       code = 0,
-      stdout = '{"schemaVersion":1,"serverVersion":"0.5.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
+      stdout = '{"schemaVersion":1,"serverVersion":"0.6.0","pico8Version":"0.2.7","budgetProtocolVersions":[1]}',
     }
   end
   deps.executable = function()
     return true
   end
   local info = binary.version_info("/bin/picolsp", deps)
-  t.eq(info.serverVersion, "0.5.0")
+  t.eq(info.serverVersion, "0.6.0")
   t.eq(info.pico8Version, "0.2.7")
   t.eq(info.budgetProtocolVersions[1], 1)
   t.eq(calls.version_cmd[2], "version")
@@ -217,7 +217,7 @@ t.test("log header and server command construction", function()
   local ok, err = binary.append_log_header(log_path, config.resolve({}), deps)
   t.eq(ok, true, tostring(err))
   local data = read_file(log_path)
-  t.match(data, "PicoLSP Neovim plugin 0%.5%.1", "header plugin version")
+  t.match(data, "PicoLSP Neovim plugin 0%.6%.0", "header plugin version")
   t.match(data, "PICO%-8 0%.2%.7", "header pico8 version")
   -- Append second session header.
   binary.append_log_header(log_path, config.resolve({}), deps)
@@ -261,21 +261,21 @@ t.test("download install success, checksums, swap, and cleanup", function()
   vim.fn.mkdir(data_dir, "p")
   local fixture = tmp .. "/fixture"
   vim.fn.mkdir(fixture, "p")
-  local archive = fixture .. "/picolsp_0.5.0_linux_amd64.tar.gz"
+  local archive = fixture .. "/picolsp_0.6.0_linux_amd64.tar.gz"
   local binary_data = "fake-picolsp-binary-v1"
   make_tar_gz(fixture, archive, { picolsp = binary_data, LICENSE = "MIT" })
   local archive_bytes = assert(read_file(archive))
   local archive_hash = sha256(archive_bytes)
   local binary_hash = sha256(binary_data)
   local checksums = string.format(
-    "%s  picolsp_0.5.0_linux_amd64.tar.gz\n%s  picolsp\n",
+    "%s  picolsp_0.6.0_linux_amd64.tar.gz\n%s  picolsp\n",
     archive_hash,
     binary_hash
   )
   write_file(fixture .. "/checksums.txt", checksums)
   local files = {
     ["checksums.txt"] = fixture .. "/checksums.txt",
-    ["picolsp_0.5.0_linux_amd64.tar.gz"] = archive,
+    ["picolsp_0.6.0_linux_amd64.tar.gz"] = archive,
   }
   local urls = {}
   local deps = download.default_deps()
@@ -308,14 +308,14 @@ t.test("download install success, checksums, swap, and cleanup", function()
   local foreign_tmp = data_dir .. "/picolsp/.tmp-other-process-1"
   vim.fn.mkdir(foreign_tmp, "p")
   write_file(foreign_tmp .. "/foreign", "keep")
-  local target, err = download.ensure(config.resolve({ server_version = "0.5.0" }), deps)
+  local target, err = download.ensure(config.resolve({ server_version = "0.6.0" }), deps)
   t.eq(err, nil, tostring(err))
-  t.eq(target, data_dir .. "/picolsp/0.5.0/picolsp")
+  t.eq(target, data_dir .. "/picolsp/0.6.0/picolsp")
   t.eq(read_file(target), binary_data)
   t.eq(read_file(old_dir .. "/picolsp"), "old-version", "other cached version preserved")
   t.eq(read_file(foreign_tmp .. "/foreign"), "keep", "foreign temp dir preserved")
-  t.eq(urls[1], "https://github.com/asimmons91/picolsp/releases/download/v0.5.0/checksums.txt")
-  t.eq(urls[2], "https://github.com/asimmons91/picolsp/releases/download/v0.5.0/picolsp_0.5.0_linux_amd64.tar.gz")
+  t.eq(urls[1], "https://github.com/asimmons91/picolsp/releases/download/v0.6.0/checksums.txt")
+  t.eq(urls[2], "https://github.com/asimmons91/picolsp/releases/download/v0.6.0/picolsp_0.6.0_linux_amd64.tar.gz")
   t.ok(vim.fn.executable(target) == 1, "installed binary executable")
   -- Own temp dirs and lock dir are cleaned.
   local names = download.default_deps().list_dir(data_dir .. "/picolsp")
@@ -323,7 +323,7 @@ t.test("download install success, checksums, swap, and cleanup", function()
   for _, name in ipairs(names) do
     listed[name] = true
   end
-  t.ok(listed["0.5.0"], "installed version present")
+  t.ok(listed["0.6.0"], "installed version present")
   t.ok(listed["0.3.0"], "other cached version preserved")
   t.ok(listed[".tmp-other-process-1"], "foreign temp dir preserved")
   t.eq(listed[".picolsp-install.lock"], nil, "lock dir released")
@@ -336,13 +336,13 @@ t.test("download install success, checksums, swap, and cleanup", function()
   local archive_v2 = fixture .. "/v2.tar.gz"
   make_tar_gz(fixture, archive_v2, { picolsp = binary_v2 })
   local archive_v2_hash = sha256(assert(read_file(archive_v2)))
-  write_file(fixture .. "/checksums_v2.txt", string.format("%s  picolsp_0.5.0_linux_amd64.tar.gz\n", archive_v2_hash))
+  write_file(fixture .. "/checksums_v2.txt", string.format("%s  picolsp_0.6.0_linux_amd64.tar.gz\n", archive_v2_hash))
   local old_files = files
   files = {
     ["checksums.txt"] = fixture .. "/checksums_v2.txt",
-    ["picolsp_0.5.0_linux_amd64.tar.gz"] = archive_v2,
+    ["picolsp_0.6.0_linux_amd64.tar.gz"] = archive_v2,
   }
-  local updated, uerr = download.update(config.resolve({ server_version = "0.5.0" }), deps)
+  local updated, uerr = download.update(config.resolve({ server_version = "0.6.0" }), deps)
   t.eq(uerr, nil, tostring(uerr))
   t.eq(updated, target)
   t.eq(read_file(target), binary_v2)
@@ -357,7 +357,7 @@ t.test("download install success, checksums, swap, and cleanup", function()
     return nil, "network down (partial)"
   end
   files = old_files
-  local _, ferr = download.update(config.resolve({ server_version = "0.5.0" }), deps)
+  local _, ferr = download.update(config.resolve({ server_version = "0.6.0" }), deps)
   t.ok(ferr ~= nil)
   t.match(ferr, "network down", "update failure")
   t.eq(read_file(target), binary_v2, "old binary preserved after failed update")
@@ -370,11 +370,11 @@ t.test("download install success, checksums, swap, and cleanup", function()
   t.eq(read_file(foreign_tmp .. "/foreign"), "keep", "foreign temp kept after failure")
 
   -- Checksum mismatch fails closed and preserves previous binary.
-  local wrong_checksums = string.rep("0", 64) .. "  picolsp_0.5.0_linux_amd64.tar.gz\n"
+  local wrong_checksums = string.rep("0", 64) .. "  picolsp_0.6.0_linux_amd64.tar.gz\n"
   write_file(fixture .. "/checksums_bad.txt", wrong_checksums)
   files = {
     ["checksums.txt"] = fixture .. "/checksums_bad.txt",
-    ["picolsp_0.5.0_linux_amd64.tar.gz"] = archive,
+    ["picolsp_0.6.0_linux_amd64.tar.gz"] = archive,
   }
   deps.http_get = function(url, dest)
     local name = url:match("/([^/]+)$")
@@ -385,7 +385,7 @@ t.test("download install success, checksums, swap, and cleanup", function()
     write_file(dest, assert(read_file(src)))
     return true
   end
-  local _, cerr = download.update(config.resolve({ server_version = "0.5.0" }), deps)
+  local _, cerr = download.update(config.resolve({ server_version = "0.6.0" }), deps)
   t.ok(cerr ~= nil)
   t.match(cerr, "SHA%-256 mismatch", "checksum mismatch error")
   t.eq(read_file(target), binary_v2, "old binary preserved after checksum mismatch")
@@ -393,21 +393,21 @@ t.test("download install success, checksums, swap, and cleanup", function()
   -- Missing checksum entry fails closed.
   write_file(fixture .. "/checksums_missing.txt", string.rep("a", 64) .. "  other.tar.gz\n")
   files["checksums.txt"] = fixture .. "/checksums_missing.txt"
-  local _, merr = download.update(config.resolve({ server_version = "0.5.0" }), deps)
+  local _, merr = download.update(config.resolve({ server_version = "0.6.0" }), deps)
   t.ok(merr ~= nil)
-  t.match(merr, "no entry for picolsp_0.5.0_linux_amd64.tar.gz", "missing checksum error")
+  t.match(merr, "no entry for picolsp_0.6.0_linux_amd64.tar.gz", "missing checksum error")
   t.eq(read_file(target), binary_v2)
 
   -- Binary checksum line mismatch fails when published.
   write_file(
     fixture .. "/checksums_binbad.txt",
-    string.format("%s  picolsp_0.5.0_linux_amd64.tar.gz\n%s  picolsp\n", archive_hash, string.rep("f", 64))
+    string.format("%s  picolsp_0.6.0_linux_amd64.tar.gz\n%s  picolsp\n", archive_hash, string.rep("f", 64))
   )
   files = {
     ["checksums.txt"] = fixture .. "/checksums_binbad.txt",
-    ["picolsp_0.5.0_linux_amd64.tar.gz"] = archive,
+    ["picolsp_0.6.0_linux_amd64.tar.gz"] = archive,
   }
-  local _, berr = download.update(config.resolve({ server_version = "0.5.0" }), deps)
+  local _, berr = download.update(config.resolve({ server_version = "0.6.0" }), deps)
   t.ok(berr ~= nil)
   t.match(berr, "SHA%-256 mismatch for extracted picolsp", "binary checksum mismatch")
   t.eq(read_file(target), binary_v2)
@@ -420,7 +420,7 @@ t.test("download windows zip extraction mapping", function()
   vim.fn.mkdir(data_dir, "p")
   local fixture = tmp .. "/fixture"
   vim.fn.mkdir(fixture, "p")
-  local archive = fixture .. "/picolsp_0.5.0_windows_amd64.zip"
+  local archive = fixture .. "/picolsp_0.6.0_windows_amd64.zip"
   local exe_data = "fake-picolsp-exe"
   if vim.fn.executable("zip") == 1 then
     make_zip(fixture, archive, { ["picolsp.exe"] = exe_data })
@@ -430,7 +430,7 @@ t.test("download windows zip extraction mapping", function()
   local archive_hash = sha256(assert(read_file(archive)))
   write_file(
     fixture .. "/checksums.txt",
-    string.format("%s  picolsp_0.5.0_windows_amd64.zip\n", archive_hash)
+    string.format("%s  picolsp_0.6.0_windows_amd64.zip\n", archive_hash)
   )
   local deps = download.default_deps()
   deps.stdpath_data = function()
@@ -458,9 +458,9 @@ t.test("download windows zip extraction mapping", function()
     write_file(dest, assert(read_file(src)))
     return true
   end
-  local target, err = download.ensure(config.resolve({ server_version = "0.5.0" }), deps)
+  local target, err = download.ensure(config.resolve({ server_version = "0.6.0" }), deps)
   t.eq(err, nil, tostring(err))
-  t.eq(target, data_dir .. "/picolsp/0.5.0/picolsp.exe")
+  t.eq(target, data_dir .. "/picolsp/0.6.0/picolsp.exe")
   t.eq(read_file(target), exe_data)
   t.eq(extracted_with.goos, "windows")
   t.eq(extracted_with.ext, ".zip")
@@ -483,12 +483,12 @@ t.test("download requires curl and extractor", function()
   deps.executable = function()
     return false
   end
-  local _, err = download.install(config.resolve({ server_version = "0.5.0" }), deps)
+  local _, err = download.install(config.resolve({ server_version = "0.6.0" }), deps)
   t.match(err, "requires curl", "missing curl error")
   deps.executable = function(name)
     return name == "curl"
   end
-  local _, err2 = download.install(config.resolve({ server_version = "0.5.0" }), deps)
+  local _, err2 = download.install(config.resolve({ server_version = "0.6.0" }), deps)
   t.match(err2, "requires tar", "missing tar error")
 end)
 
@@ -547,7 +547,7 @@ t.test("explicit update path failure, success, and cmd override refusal", functi
   local prev_binary = pico._state.binary
   local prev_override = pico._state.binary_override
   local prev_opts = pico._state.opts
-  pico._state.opts = config.resolve({ server_version = "0.5.0" })
+  pico._state.opts = config.resolve({ server_version = "0.6.0" })
   pico._state.binary = "/old/picolsp"
   pico._state.binary_override = nil
   downloader.update = function()
