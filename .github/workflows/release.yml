@@ -29,6 +29,7 @@ jobs:
           tag_version="${GITHUB_REF_NAME#v}"
           plugin_version="$(sed -n 's/^M.PLUGIN_VERSION = "\(.*\)"$/\1/p' lua/picolsp/config.lua)"
           pinned="$(sed -n 's/^M.PINNED_SERVER_VERSION = "\(.*\)"$/\1/p' lua/picolsp/config.lua)"
+          series="$(sed -n 's/^M.COMPATIBLE_SERVER_SERIES = "\(.*\)"$/\1/p' lua/picolsp/config.lua)"
           if [ -z "$plugin_version" ]; then
             echo "could not read PLUGIN_VERSION" >&2
             exit 1
@@ -41,8 +42,13 @@ jobs:
             echo "could not read PINNED_SERVER_VERSION" >&2
             exit 1
           fi
+          if [ -z "$series" ]; then
+            echo "could not read COMPATIBLE_SERVER_SERIES" >&2
+            exit 1
+          fi
           echo "plugin_version=${plugin_version}" >> "$GITHUB_OUTPUT"
           echo "pinned_server_version=${pinned}" >> "$GITHUB_OUTPUT"
+          echo "compatible_server_series=${series}" >> "$GITHUB_OUTPUT"
       - name: Download test server binaries
         run: ./scripts/download-test-servers.sh
       - name: Run headless tests
@@ -55,13 +61,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PLUGIN_VERSION: ${{ steps.versions.outputs.plugin_version }}
           PINNED_SERVER_VERSION: ${{ steps.versions.outputs.pinned_server_version }}
+          COMPATIBLE_SERVER_SERIES: ${{ steps.versions.outputs.compatible_server_series }}
         shell: bash
         run: |
           set -eu
           cat > release-notes.md <<NOTES
           **PicoLSP Neovim plugin ${PLUGIN_VERSION}** — targeted PICO-8 version: **0.2.7**.
 
-          Pinned server version: **${PINNED_SERVER_VERSION}**. Budget protocol version: **1**.
+          Compatible server series: **${COMPATIBLE_SERVER_SERIES}**. Baseline server version: **${PINNED_SERVER_VERSION}**. Budget protocol version: **1**.
 
           ## Installation
 
@@ -76,7 +83,7 @@ jobs:
           }
           \`\`\`
 
-          Requires Neovim 0.11+. By default the plugin downloads and checksum-verifies the pinned PicoLSP server release when no local server binary is found; set \`cmd\` or put \`picolsp\` on \`PATH\` to use a local server, or set \`auto_download = false\` to disable downloads. See the repository README for configuration, commands, statusline snippets, and verification details.
+          Requires Neovim 0.11+. By default \`server_version = "latest-patch"\` resolves, downloads, and checksum/version-verifies the latest stable compatible \`${COMPATIBLE_SERVER_SERIES}.x\` PicoLSP server patch with a bounded background startup check and next-restart activation; exact SemVer pins remain exact, and \`auto_download = false\` disables checks/downloads. Set \`cmd\` or put \`picolsp\` on \`PATH\` to use a local server. See the repository README for configuration, commands, statusline snippets, and verification details.
 
           Support is hobby/best-effort for the current plugin/server release and latest stable PICO-8 version only.
           NOTES

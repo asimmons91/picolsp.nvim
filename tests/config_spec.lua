@@ -2,7 +2,7 @@ local t = require("tests.harness")
 local config = require("picolsp.config")
 
 t.test("config defaults and resolution", function()
-  t.eq(config.PLUGIN_VERSION, "0.6.0")
+  t.eq(config.PLUGIN_VERSION, "0.6.1")
   t.eq(config.MIN_SERVER_VERSION, "0.6.0")
   t.eq(config.PINNED_SERVER_VERSION, "0.6.0")
   t.eq(config.COMPATIBLE_SERVER_SERIES, "0.6")
