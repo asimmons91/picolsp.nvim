@@ -162,6 +162,10 @@ t.test("real server integration: attach, settings, statusline, commands, opt-in"
   local compat = pico._state.compat[client.id]
   t.ok(compat ~= nil and compat.custom_enabled == true, "custom protocol negotiated")
   t.eq(compat.protocol_version, 1)
+  wait_for(10000, function()
+    local settings = client.settings and client.settings.picolsp
+    return settings ~= nil and settings.budget ~= nil and settings.formatter ~= nil
+  end, "client settings")
   t.eq(client.settings.picolsp.budget.warningThreshold, 95)
   t.eq(client.settings.picolsp.formatter.quoteStyle, "forceSingle")
   local st = pico.status(0)
