@@ -398,3 +398,155 @@ t.test("budget notifications require negotiated compatibility", function()
   pico._state.compat = {}
   statusline.reset()
 end)
+
+local function completion_stub()
+  local state = { enabled = {}, get_calls = 0 }
+  local old = vim.lsp.completion
+  vim.lsp.completion = {
+    enable = function(enable, id, bufnr, opts)
+      state.enabled[#state.enabled + 1] = { enable = enable, id = id, bufnr = bufnr, opts = opts }
+      return true
+    end,
+    get = function()
+      state.get_calls = state.get_calls + 1
+    end,
+  }
+  return state, old
+end
+
+local function has_completion_autocmd(bufnr)
+  local ok, autocmds = pcall(vim.api.nvim_get_autocmds, { event = "TextChangedI", buffer = bufnr })
+  if not ok then
+    return false
+  end
+  for _, au in ipairs(autocmds) do
+    if au.group_name == "PicoLSPCompletion" then
+      return true
+    end
+  end
+  return false
+end
+
+t.test("native completion is default-off and leaves completion untouched", function()
+  local pico = require("picolsp")
+  local completion = require("picolsp.completion")
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local exe = dir .. "/picolsp"
+  write_file(exe, "#!/bin/sh\nexit 0\n")
+  vim.uv.fs_chmod(exe, 493)
+  local stub, old_completion = completion_stub()
+  local ok, err = pcall(function()
+    setup_unit({ cmd = exe, log_file = dir .. "/picolsp.log" })
+    local buf = make_buffer(dir .. "/completion.p8", { "x = p8-up" })
+    vim.bo[buf].filetype = "pico8"
+    local iskeyword = vim.bo[buf].iskeyword
+    local omnifunc = vim.bo[buf].omnifunc
+    local completeopt = vim.o.completeopt
+    local maps_before = #vim.api.nvim_buf_get_keymap(buf, "i")
+    vim.lsp.config["picolsp"].on_attach({ id = 9301, server_info = { version = "0.6.0" } }, buf)
+    t.eq(#stub.enabled, 0, "enable not called when native_completion is false")
+    t.eq(completion.is_active(buf), false, "completion inactive by default")
+    t.eq(has_completion_autocmd(buf), false, "no completion autocmd by default")
+    t.eq(#vim.api.nvim_buf_get_keymap(buf, "i"), maps_before, "no extra insert mappings")
+    t.eq(vim.bo[buf].iskeyword, iskeyword)
+    t.eq(vim.bo[buf].omnifunc, omnifunc)
+    t.eq(vim.o.completeopt, completeopt)
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  end)
+  completion.reset()
+  vim.lsp.completion = old_completion
+  pico._state.opts = config.resolve({})
+  t.ok(ok, tostring(err))
+end)
+
+t.test("native completion attach is version-gated and cleanly torn down", function()
+  local pico = require("picolsp")
+  local completion = require("picolsp.completion")
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local exe = dir .. "/picolsp"
+  write_file(exe, "#!/bin/sh\nexit 0\n")
+  vim.uv.fs_chmod(exe, 493)
+  local stub, old_completion = completion_stub()
+  local ok, err = pcall(function()
+    setup_unit({ cmd = exe, native_completion = true, log_file = dir .. "/picolsp.log" })
+    local buf = make_buffer(dir .. "/supported.p8", { "x = p8-up" })
+    vim.bo[buf].filetype = "pico8"
+    local iskeyword = vim.bo[buf].iskeyword
+    local omnifunc = vim.bo[buf].omnifunc
+    local maps_before = #vim.api.nvim_buf_get_keymap(buf, "i")
+    local client = { id = 9302, server_info = { version = "0.6.0" } }
+    vim.lsp.config["picolsp"].on_attach(client, buf)
+    t.eq(#stub.enabled, 1, "built-in completion enabled for supported server")
+    t.eq(stub.enabled[1].enable, true)
+    t.eq(stub.enabled[1].id, 9302)
+    t.eq(stub.enabled[1].bufnr, buf)
+    t.eq(stub.enabled[1].opts.autotrigger, true)
+    t.eq(type(stub.enabled[1].opts.convert), "function", "glyph convert shim installed")
+    t.eq(completion.is_active(buf), true, "completion active for supported server")
+    t.eq(has_completion_autocmd(buf), true, "targeted trigger installed")
+    t.eq(#vim.api.nvim_buf_get_keymap(buf, "i"), maps_before, "no default mapping added")
+    t.eq(vim.bo[buf].iskeyword, iskeyword, "iskeyword unchanged")
+    t.eq(vim.bo[buf].omnifunc, omnifunc, "omnifunc unchanged")
+    t.eq(vim.bo[buf].completefunc, "", "completefunc unchanged")
+
+    for _, version in ipairs({ "0.5.0", "0.4.0", "0.6.0-rc.1", "dev" }) do
+      local old_buf = make_buffer(dir .. "/old.p8", { "x = p8-up" })
+      vim.bo[old_buf].filetype = "pico8"
+      local before = #stub.enabled
+      vim.lsp.config["picolsp"].on_attach({ id = 9303, server_info = { version = version } }, old_buf)
+      t.eq(#stub.enabled, before, "unsupported server " .. version .. " not enabled")
+      t.eq(completion.is_active(old_buf), false)
+      t.eq(has_completion_autocmd(old_buf), false)
+      pcall(vim.api.nvim_buf_delete, old_buf, { force = true })
+    end
+    local nil_buf = make_buffer(dir .. "/nilversion.p8", { "x = p8-up" })
+    vim.bo[nil_buf].filetype = "pico8"
+    local nil_before = #stub.enabled
+    vim.lsp.config["picolsp"].on_attach({ id = 9304 }, nil_buf)
+    t.eq(#stub.enabled, nil_before, "missing server version not enabled")
+    t.eq(completion.is_active(nil_buf), false)
+    pcall(vim.api.nvim_buf_delete, nil_buf, { force = true })
+
+    -- A buffer attached before on_init is attached once serverInfo arrives.
+    local pending_buf = make_buffer(dir .. "/pending.p8", { "x = p8-up" })
+    vim.bo[pending_buf].filetype = "pico8"
+    local pending_before = #stub.enabled
+    vim.lsp.config["picolsp"].on_attach({ id = 9306 }, pending_buf)
+    t.eq(completion.is_active(pending_buf), false, "pending before on_init")
+    vim.lsp.config["picolsp"].on_init({ id = 9306 }, {
+      serverInfo = { version = "0.6.0" },
+      capabilities = { experimental = { picolsp = { budget = { versions = { 1 } } } } },
+    })
+    t.eq(#stub.enabled, pending_before + 1, "pending buffer attaches after on_init")
+    t.eq(completion.is_active(pending_buf), true, "pending buffer completion active")
+    vim.lsp.config["picolsp"].on_exit(0, 0, 9306)
+    t.eq(completion.is_active(pending_buf), false, "pending client exit detaches")
+    pcall(vim.api.nvim_buf_delete, pending_buf, { force = true })
+
+    -- Missing vim.lsp.completion API is a quiet no-op.
+    local active_api = vim.lsp.completion
+    vim.lsp.completion = nil
+    local api_buf = make_buffer(dir .. "/noapi.p8", { "x = p8-up" })
+    vim.bo[api_buf].filetype = "pico8"
+    vim.lsp.config["picolsp"].on_attach({ id = 9305, server_info = { version = "0.6.0" } }, api_buf)
+    t.eq(completion.is_active(api_buf), false, "missing API leaves completion inactive")
+    pcall(vim.api.nvim_buf_delete, api_buf, { force = true })
+    vim.lsp.completion = active_api
+
+    -- Repeat setup clears previous attachment and autocmd.
+    setup_unit({ cmd = exe, native_completion = true, log_file = dir .. "/picolsp.log" })
+    t.eq(completion.is_active(buf), false, "repeat setup clears old active state")
+    t.eq(has_completion_autocmd(buf), false, "repeat setup clears old autocmd")
+    vim.lsp.config["picolsp"].on_attach(client, buf)
+    t.eq(completion.is_active(buf), true, "reattach after repeat setup")
+    vim.lsp.config["picolsp"].on_exit(0, 0, client.id)
+    t.eq(completion.is_active(buf), false, "client exit detaches trigger")
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  end)
+  completion.reset()
+  vim.lsp.completion = old_completion
+  pico._state.opts = config.resolve({})
+  t.ok(ok, tostring(err))
+end)

@@ -18,6 +18,15 @@ for `1.0.0`.
   classifier for older servers, errors, timeouts, stale versions, or malformed
   responses. Plain Lua buffers and existing user `<CR>` mappings are not
   overridden.
+- Added Phase 12 opt-in `native_completion` (default false) enabling Neovim's
+  built-in `vim.lsp.completion` plus a targeted `p8-*` trigger for supporting
+  servers (`MIN_GLYPH_COMPLETION_SERVER_VERSION = 0.6.0`), with guard/dedupe
+  handling, a glyph accept-time conversion shim, and no dependencies or
+  default keymaps; LazyVim/blink.cmp/nvim-cmp users keep it off and use their
+  existing completion engine.
+- Documented server-provided P8SCII `p8-*` glyph completion aliases and
+  built-in button/Shift glyph constants, including LazyVim `<C-Space>`
+  guidance, in the README.
 
 ## [0.5.1] - 2026-12-24
 

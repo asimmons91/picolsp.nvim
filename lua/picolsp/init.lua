@@ -6,6 +6,7 @@ local filetype = require("picolsp.filetype")
 local statusline = require("picolsp.statusline")
 local uri_util = require("picolsp.uri")
 local enter = require("picolsp.enter")
+local completion = require("picolsp.completion")
 
 local existing = package.loaded["picolsp"] or package.loaded["picolsp.init"]
 if type(existing) == "table" and existing._state then
@@ -27,10 +28,13 @@ local state = {
   format_group = nil,
 }
 
+local pending_completion = {} -- client_id -> { [bufnr] = true }
+
 M._state = state
 M.PLUGIN_VERSION = config.PLUGIN_VERSION
 M.MIN_SERVER_VERSION = config.MIN_SERVER_VERSION
 M.PINNED_SERVER_VERSION = config.PINNED_SERVER_VERSION
+M.MIN_GLYPH_COMPLETION_SERVER_VERSION = config.MIN_GLYPH_COMPLETION_SERVER_VERSION
 M.SUPPORTED_BUDGET_PROTOCOL_VERSIONS = config.SUPPORTED_BUDGET_PROTOCOL_VERSIONS
 
 function M.get_options()
@@ -274,6 +278,24 @@ function M.evaluate_compatibility(init_result, opts, notify_fn)
   return result
 end
 
+local function attach_native_completion(client, bufnr)
+  if not state.opts.native_completion then
+    return false
+  end
+  local info = state.client_info[client.id]
+  local server_version = info and info.server_version
+  if server_version == nil and client and type(client.server_info) == "table" then
+    server_version = client.server_info.version
+  end
+  if server_version == nil then
+    local pending = pending_completion[client.id] or {}
+    pending[bufnr] = true
+    pending_completion[client.id] = pending
+    return false
+  end
+  return completion.attach(client, bufnr, state.opts, server_version)
+end
+
 local function on_init(client, init_result)
   local raw_version = init_result and init_result.serverInfo and init_result.serverInfo.version or nil
   state.client_info[client.id] = {
@@ -281,6 +303,15 @@ local function on_init(client, init_result)
     budget_versions = server_budget_versions(init_result) or {},
     editing_versions = server_editing_versions(init_result) or {},
   }
+  local pending = pending_completion[client.id]
+  if pending then
+    pending_completion[client.id] = nil
+    for bufnr in pairs(pending) do
+      if vim.api.nvim_buf_is_valid(bufnr) then
+        completion.attach(client, bufnr, state.opts, raw_version)
+      end
+    end
+  end
   local compat
   if not config.budget_protocol_enabled(state.opts) then
     compat = M.evaluate_compatibility(init_result, state.opts, function() end)
@@ -923,6 +954,9 @@ end
 local function on_attach(client, bufnr)
   install_format_autocmd(bufnr)
   M._install_enter_buffer(bufnr)
+  if state.opts.native_completion then
+    attach_native_completion(client, bufnr)
+  end
   vim.schedule(function()
     M.pull_for_buffer(bufnr)
     statusline.on_active_change(bufnr, state.opts)
@@ -930,6 +964,8 @@ local function on_attach(client, bufnr)
 end
 
 local function on_exit(_code, _signal, client_id)
+  completion.detach_client(client_id)
+  pending_completion[client_id] = nil
   state.compat[client_id] = nil
   state.client_info[client_id] = nil
   vim.schedule(function()
@@ -983,6 +1019,8 @@ local function stop_clients(timeout_ms)
 end
 
 local function clear_runtime_state()
+  completion.reset()
+  pending_completion = {}
   state.compat = {}
   state.client_info = {}
   state.version_warned = false

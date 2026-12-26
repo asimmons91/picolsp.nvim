@@ -539,3 +539,93 @@ t.test("real server integration: fix and format on save default, disable, and er
   stop_clients()
   clean_ui()
 end)
+
+t.test("real server integration: native completion version gate and glyph completion", function()
+  local config = require("picolsp.config")
+  local completion = require("picolsp.completion")
+  local pico = require("picolsp")
+  local legacy_bin = server_binary("0.5.0")
+  local project = vim.fn.tempname()
+  vim.fn.mkdir(project, "p")
+  local game = project .. "/game.p8"
+  write_file(game, cart_text("btn(p8-u\n-- p8-u\nlocal s = \"p8-u\"\n"))
+  clean_ui()
+  stop_clients()
+  pico.setup({
+    cmd = legacy_bin,
+    native_completion = true,
+    log_file = project .. "/legacy.log",
+  })
+  vim.cmd("edit " .. vim.fn.fnameescape(game))
+  wait_for(10000, function()
+    return current_client() ~= nil
+  end, "legacy server client attach")
+  local legacy_buf = vim.api.nvim_get_current_buf()
+  t.eq(completion.is_active(legacy_buf), false, "pre-Phase-12 server must not activate native completion")
+  stop_clients()
+  pcall(vim.api.nvim_buf_delete, legacy_buf, { force = true })
+
+  local glyph_bin = vim.env.PICOLSP_TEST_GLYPH_SERVER
+  if type(glyph_bin) ~= "string" or glyph_bin == "" then
+    print("Skipping Phase 12 supporting-server completion assertions; set PICOLSP_TEST_GLYPH_SERVER to a server >= "
+      .. config.MIN_GLYPH_COMPLETION_SERVER_VERSION)
+    return
+  end
+  if vim.fn.executable(glyph_bin) ~= 1 then
+    error("PICOLSP_TEST_GLYPH_SERVER is not executable: " .. glyph_bin)
+  end
+  pico.setup({
+    cmd = glyph_bin,
+    native_completion = true,
+    log_file = project .. "/glyph.log",
+  })
+  vim.cmd("edit " .. vim.fn.fnameescape(game))
+  wait_for(10000, function()
+    return current_client() ~= nil and completion.is_active(vim.api.nvim_get_current_buf())
+  end, "supporting server native completion attach")
+  local buf = vim.api.nvim_get_current_buf()
+  local client = current_client()
+  t.ok(completion.is_active(buf), "native completion active for supporting server")
+  local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+  local code_off = assert(text:find("p8-u", assert(text:find("btn(", 1, true)), true))
+  local comment_off = assert(text:find("p8-u", assert(text:find("-- p8", 1, true)), true))
+  local string_off = assert(text:find("p8-u", assert(text:find('local s = "', 1, true)), true))
+  local function completion_request(off)
+    local line = 0
+    local line_start = 0
+    for i = 1, off - 1 do
+      if text:sub(i, i) == "\n" then
+        line = line + 1
+        line_start = i
+      end
+    end
+    local res = client:request_sync("textDocument/completion", {
+      textDocument = { uri = vim.uri_from_bufnr(buf) },
+      position = { line = line, character = off - line_start - 1 },
+    }, 3000, buf)
+    t.ok(res and res.result, "completion response")
+    return res.result.items or res.result
+  end
+  for _, case in ipairs({
+    { "code", code_off + 4 },
+    { "comment", comment_off + 4 },
+    { "string", string_off + 4 },
+  }) do
+    local items = completion_request(case[2])
+    local glyph = nil
+    for _, item in ipairs(items) do
+      if item.label == "⬆️ Up button" then
+        glyph = item
+        break
+      end
+    end
+    t.ok(glyph, case[1] .. " glyph completion item")
+    t.eq(glyph.insertTextFormat, 1, case[1] .. " server item remains plaintext")
+    t.eq(glyph.filterText, "p8-up", case[1] .. " filterText")
+    t.eq(glyph.insertText, "⬆️", case[1] .. " insertText")
+    completion._convert_item(glyph)
+    t.eq(glyph.insertTextFormat, 2, case[1] .. " convert shim marks snippet insertion format")
+  end
+  stop_clients()
+  pcall(vim.api.nvim_buf_delete, buf, { force = true })
+end)

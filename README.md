@@ -41,6 +41,7 @@ return {
     -- format_on_save = true,     -- format attached buffers before write
     -- fix_on_save = true,        -- apply safe lint auto-fixes before formatting
     -- smart_enter = true,        -- smart Enter/indent for PICO-8 buffers
+    -- native_completion = false, -- opt-in built-in completion + p8-* trigger (bare Neovim; keep off with LazyVim/blink/nvim-cmp)
     settings = {
       -- Mirrors the server's picolsp settings section; .picolsp.json remains
       -- the repo-shared configuration.
@@ -156,6 +157,11 @@ return {
 - LazyVim's default LSP mappings (`K`, `gd`, `<leader>ca`, `<leader>cr`, ...)
   attach through its normal `LspAttach` hook; no PicoLSP-specific LSP setup is
   needed. The keys above avoid LazyVim defaults.
+- P8SCII `p8-*` glyph completion works through LazyVim's existing
+  blink.cmp/nvim-cmp LSP source with the default `native_completion = false`.
+  Keep that option off on LazyVim; use `<C-Space>` if a glyph suggestion does
+  not open immediately after typing `p8-`. See
+  [P8SCII glyph completion](#p8scii-glyph-completion).
 - LazyVim's `lua_ls` only runs on plain `lua` buffers. In PICO-8 projects
   with a `.p8` cart, `.lua` files are `pico8-lua`, so `lua_ls` stays out of
   the way without disabling LazyVim's Lua LSP; outside PICO-8 projects `.lua`
@@ -393,6 +399,41 @@ buffers keep their normal editing behavior, and an existing user buffer-local
 PICO-8-aware indentation is also installed for `pico8`/`pico8-lua` buffers
 when `smart_enter = false`; the normal Enter after a shorthand line stays at
 the same indentation instead of inheriting Lua's block-opener indentation.
+
+## P8SCII glyph completion
+
+Newer PicoLSP servers provide standard LSP completion aliases for P8SCII glyphs:
+typing `p8-left`, `p8-up`, `p8-o`, `p8-x-key`, `p8-heart`, `p8-jelpi`, or
+another `p8-*` alias offers an item that inserts the canonical glyph (for
+example `p8-up` → `⬆️`) and replaces the full alias. Aliases work in Lua code
+and inside strings/comments, and are not offered in cart headers/non-code
+sections, member context, `#include` lines, or `-->8` markers.
+
+- **LazyVim, blink.cmp, nvim-cmp users:** keep `native_completion = false`
+  (the default). Glyph items come through your existing completion engine's LSP
+  source; no plugin configuration, snippet engine, or new dependency is
+  required. If the popup does not open immediately after typing `p8-`, finish
+  typing an alias letter or press `<C-Space>` (LazyVim's completion keymap).
+- **Bare/minimal Neovim:** opt in with `native_completion = true` to enable
+  Neovim's built-in `vim.lsp.completion` for PicoLSP buffers plus a targeted
+  `p8-*` autotrigger that opens completion in code, strings, and comments.
+  Requires a server release at or above
+  `MIN_GLYPH_COMPLETION_SERVER_VERSION` (`0.6.0`); older servers/dev builds
+  quietly leave completion unchanged. Do not combine this option with
+  LazyVim/blink.cmp/nvim-cmp completion stacks. It adds no default keymap,
+  dependencies, or extra snippet engine; an optional manual mapping for bare
+  setups is:
+
+  ```lua
+  vim.keymap.set('i', '<C-Space>', function() vim.lsp.completion.get() end, { desc = 'Complete' })
+  ```
+
+- **Older servers:** simply return no glyph items and cause no errors. The
+  plugin does not enable completion or alter editor options
+  (`iskeyword`/`completeopt`/`omnifunc`) by default.
+- Supporting servers also resolve PICO-8's built-in button/Shift glyph
+  constants (for example `btn(⬆️)`) as numeric constants without
+  `undefined-global`.
 
 ## Statusline and budget snapshots
 
