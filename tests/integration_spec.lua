@@ -85,7 +85,7 @@ t.test("compatibility checks for unparseable, no-common, and disabled modes", fu
   t.eq(ok.protocol_version, 1)
   t.eq(notes[1].level, vim.log.levels.WARN)
   t.match(notes[1].msg, "could not determine server version", "unparseable warning")
-  t.match(notes[1].msg, "0%.6%.0", "minimum in warning")
+  t.match(notes[1].msg, "0%.7%.0", "minimum in warning")
 
   notes = {}
   ok = init.evaluate_compatibility({
