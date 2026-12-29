@@ -18,9 +18,9 @@
   workflows, `mise.toml`, `.opencode/skills/code-review/SKILL.md`, and
   `README.md`/`CHANGELOG.md`.
 - Current plugin version constants live in `lua/picolsp/config.lua`:
-  `PLUGIN_VERSION` (`0.6.1`), `MIN_SERVER_VERSION` (`0.6.0`),
-  `PINNED_SERVER_VERSION` (`0.6.0`),
-  `COMPATIBLE_SERVER_SERIES` (`0.6`), `LATEST_PATCH_VERSION`
+  `PLUGIN_VERSION` (`0.7.0`), `MIN_SERVER_VERSION` (`0.7.0`),
+  `PINNED_SERVER_VERSION` (`0.7.0`),
+  `COMPATIBLE_SERVER_SERIES` (`0.7`), `LATEST_PATCH_VERSION`
   (`latest-patch`), `MIN_GLYPH_COMPLETION_SERVER_VERSION` (`0.6.0`),
   `SUPPORTED_BUDGET_PROTOCOL_VERSIONS` (`{ 1 }`),
   `SUPPORTED_EDITING_PROTOCOL_VERSIONS` (`{ 1 }`), and
@@ -97,7 +97,7 @@
   `auto_download = false` or exact pin) → verified release download when
   `auto_download` is true (default); a failed discovery/download must not
   prevent Neovim from starting. The plugin declares
-  `COMPATIBLE_SERVER_SERIES` (`0.6`) validated against
+  `COMPATIBLE_SERVER_SERIES` (`0.7`) validated against
   `MIN_SERVER_VERSION`/`PINNED_SERVER_VERSION`; default
   `server_version = "latest-patch"` selects the latest stable same-series
   patch `>= MIN_SERVER_VERSION` via the public GitHub Releases API (24h
