@@ -452,7 +452,7 @@ t.test("native completion is default-off and leaves completion untouched", funct
     local omnifunc = vim.bo[buf].omnifunc
     local completeopt = vim.o.completeopt
     local maps_before = #vim.api.nvim_buf_get_keymap(buf, "i")
-    vim.lsp.config["picolsp"].on_attach({ id = 9301, server_info = { version = "0.6.0" } }, buf)
+    vim.lsp.config["picolsp"].on_attach({ id = 9301, server_info = { version = "0.7.0" } }, buf)
     t.eq(#stub.enabled, 0, "enable not called when native_completion is false")
     t.eq(completion.is_active(buf), false, "completion inactive by default")
     t.eq(has_completion_autocmd(buf), false, "no completion autocmd by default")
@@ -484,7 +484,7 @@ t.test("native completion attach is version-gated and cleanly torn down", functi
     local iskeyword = vim.bo[buf].iskeyword
     local omnifunc = vim.bo[buf].omnifunc
     local maps_before = #vim.api.nvim_buf_get_keymap(buf, "i")
-    local client = { id = 9302, server_info = { version = "0.6.0" } }
+    local client = { id = 9302, server_info = { version = "0.7.0" } }
     vim.lsp.config["picolsp"].on_attach(client, buf)
     t.eq(#stub.enabled, 1, "built-in completion enabled for supported server")
     t.eq(stub.enabled[1].enable, true)
@@ -524,7 +524,7 @@ t.test("native completion attach is version-gated and cleanly torn down", functi
     vim.lsp.config["picolsp"].on_attach({ id = 9306 }, pending_buf)
     t.eq(completion.is_active(pending_buf), false, "pending before on_init")
     vim.lsp.config["picolsp"].on_init({ id = 9306 }, {
-      serverInfo = { version = "0.6.0" },
+      serverInfo = { version = "0.7.0" },
       capabilities = { experimental = { picolsp = { budget = { versions = { 1 } } } } },
     })
     t.eq(#stub.enabled, pending_before + 1, "pending buffer attaches after on_init")
@@ -538,7 +538,7 @@ t.test("native completion attach is version-gated and cleanly torn down", functi
     vim.lsp.completion = nil
     local api_buf = make_buffer(dir .. "/noapi.p8", { "x = p8-up" })
     vim.bo[api_buf].filetype = "pico8"
-    vim.lsp.config["picolsp"].on_attach({ id = 9305, server_info = { version = "0.6.0" } }, api_buf)
+    vim.lsp.config["picolsp"].on_attach({ id = 9305, server_info = { version = "0.7.0" } }, api_buf)
     t.eq(completion.is_active(api_buf), false, "missing API leaves completion inactive")
     pcall(vim.api.nvim_buf_delete, api_buf, { force = true })
     vim.lsp.completion = active_api
@@ -565,8 +565,8 @@ t.test("phase 13 startup update check schedules background download without acti
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   local data_dir = dir .. "/data"
-  vim.fn.mkdir(data_dir .. "/picolsp/0.6.0", "p")
-  local cached = data_dir .. "/picolsp/0.6.0/picolsp"
+  vim.fn.mkdir(data_dir .. "/picolsp/0.7.0", "p")
+  local cached = data_dir .. "/picolsp/0.7.0/picolsp"
   write_file(cached, "#!/bin/sh\nexit 0\n")
   vim.uv.fs_chmod(cached, 493)
   local deps = download.default_deps()
@@ -601,30 +601,30 @@ t.test("phase 13 startup update check schedules background download without acti
     local checked = 0
     download.check_latest_patch = function()
       checked = checked + 1
-      return data_dir .. "/picolsp/0.6.1/picolsp", nil, "0.6.1"
+      return data_dir .. "/picolsp/0.7.1/picolsp", nil, "0.7.1"
     end
     pico._state.deps = deps
     pico.setup({ log_file = dir .. "/picolsp.log" })
     vim.lsp.enable("picolsp", false)
     t.eq(pico._state.binary, cached)
     t.eq(pico._state.binary_source, "cache")
-    t.eq(pico._state.binary_version, "0.6.0")
+    t.eq(pico._state.binary_version, "0.7.0")
     t.ok(deferred ~= nil, "startup check scheduled asynchronously")
     deferred()
     t.eq(checked, 1)
     t.eq(pico._state.binary, cached, "background download does not replace active binary")
-    t.contains(notes[#notes].msg, "downloaded server v0.6.1")
+    t.contains(notes[#notes].msg, "downloaded server v0.7.1")
     t.eq(notes[#notes].level, vim.log.levels.INFO)
     local info = table.concat(pico.info_lines(), "\n")
-    t.contains(info, "Compatible server series: 0.6")
+    t.contains(info, "Compatible server series: 0.7")
     t.contains(info, "Server binary source: cache")
     -- Exact pins do not schedule the background check.
-    vim.fn.mkdir(data_dir .. "/picolsp/0.6.1", "p")
-    local cached_061 = data_dir .. "/picolsp/0.6.1/picolsp"
+    vim.fn.mkdir(data_dir .. "/picolsp/0.7.1", "p")
+    local cached_061 = data_dir .. "/picolsp/0.7.1/picolsp"
     write_file(cached_061, "#!/bin/sh\nexit 0\n")
     vim.uv.fs_chmod(cached_061, 493)
     deferred = nil
-    pico.setup({ server_version = "0.6.1", log_file = dir .. "/picolsp.log" })
+    pico.setup({ server_version = "0.7.1", log_file = dir .. "/picolsp.log" })
     vim.lsp.enable("picolsp", false)
     t.eq(deferred, nil, "exact pin skips background check")
     t.eq(checked, 1)

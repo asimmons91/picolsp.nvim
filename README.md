@@ -11,9 +11,9 @@ built-in `vim.lsp.config()` / `vim.lsp.enable()` and has no dependency on
   downloaded from a verified GitHub Release (enabled by default)
 - For verified downloads: `curl` and `tar` (Linux/Darwin) or `unzip` (Windows)
 
-The plugin version is `0.6.1` and requires PicoLSP server `0.6.0` or newer.
-It follows stable `0.6.x` server patch releases automatically within its
-declared compatible series `0.6`; server `0.7.x`/`1.x` releases require a new
+The plugin version is `0.7.0` and requires PicoLSP server `0.7.0` or newer.
+It follows stable `0.7.x` server patch releases automatically within its
+declared compatible series `0.7`; server `0.8.x`/`1.x` releases require a new
 plugin release. Older servers still enable standard LSP features with custom
 budget features disabled.
 
@@ -39,7 +39,7 @@ return {
     -- auto_download = true,       -- default: fetch/update verified server releases
     -- cmd = '/absolute/path/to/picolsp', -- use a local server instead
     -- pico8_cmd = '/path/to/pico8',       -- PICO-8 executable for run_cart()
-    -- server_version = 'latest-patch', -- latest 0.6.x patch, or exact e.g. '0.6.0'
+    -- server_version = 'latest-patch', -- latest 0.7.x patch, or exact e.g. '0.7.0'
     -- lua_attachment = 'auto',   -- auto | always | never
     -- format_on_save = true,     -- format attached buffers before write
     -- fix_on_save = true,        -- apply safe lint auto-fixes before formatting
@@ -63,13 +63,13 @@ return {
   if you want commands available before opening a PICO-8 file.
 - `opts` is passed to `require('picolsp').setup(opts)` automatically.
 - By default `auto_download = true` and `server_version = 'latest-patch'`:
-  the plugin resolves the latest stable `0.6.x` server patch from the
+  the plugin resolves the latest stable `0.7.x` server patch from the
   compatible series, downloads and SHA-256/version-verifies it when needed,
   and reuses verified cached binaries. A background startup check (cached
   24 hours) downloads newer compatible patches for the next restart without
   blocking startup. Set `auto_download = false` to disable network checks and
   downloads and use the pinned baseline/exact version from cache; set an
-  exact SemVer `server_version` (for example `'0.6.0'`) to pin it exactly.
+  exact SemVer `server_version` (for example `'0.7.0'`) to pin it exactly.
 - `:PicoLSPUpdate` explicitly resolves and downloads the latest compatible
   patch (or the configured exact version), verifies it, swaps atomically, and
   restarts active clients. `opts.cmd` is never overwritten.
@@ -159,7 +159,7 @@ return {
   filetypes are needed. Use `lazy = false` or `cmd` triggers if you want
   setup and commands available before opening a PICO-8 file.
 - Mason does not package `picolsp`; the plugin's default `auto_download = true`
-  fetches the latest verified compatible `0.6.x` server patch when no local
+  fetches the latest verified compatible `0.7.x` server patch when no local
   binary is found and checks for newer compatible patches in the background.
   Set `cmd` or put `picolsp` on `PATH` to use a local server, or set
   `auto_download = false` to disable network checks/downloads.
@@ -207,7 +207,7 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 1. `opts.cmd` explicit server binary path.
 2. `picolsp` executable on `PATH` (covers Mason or system installs).
 3. Cached `stdpath('data')/picolsp/<version>/picolsp[.exe]`: highest verified
-   compatible `0.6.x` patch for `latest-patch` (or the exact configured
+   compatible `0.7.x` patch for `latest-patch` (or the exact configured
    version; pinned baseline when `auto_download = false`).
 4. If `auto_download = true` (default), resolve and download the latest
    compatible patch (or exact configured version) from GitHub Releases (see
@@ -218,7 +218,7 @@ state, binary resolution, and active clients when tuning a LazyVim setup.
 
 Discovery uses the public GitHub Releases API
 (`https://api.github.com/repos/asimmons91/picolsp/releases?per_page=100`),
-filtering to stable `v0.6.x` tags `>= 0.6.0` with matching host assets and no
+filtering to stable `v0.7.x` tags `>= 0.7.0` with matching host assets and no
 prerelease/draft tags; metadata is cached for 24 hours and offline/API
 failures fall back to the verified cache/pinned baseline. No auth token is
 required or stored.
@@ -550,7 +550,7 @@ included files. Breakdown data comes from stored protocol snapshots only.
 On server initialization the plugin checks `serverInfo.version` and the
 server's `experimental.picolsp.budget.versions` capability:
 
-- A server older than `MIN_SERVER_VERSION` (`0.6.0`) or with no common
+- A server older than `MIN_SERVER_VERSION` (`0.7.0`) or with no common
   budget protocol version shows a clear error naming the plugin version,
   required minimum server version, and detected version, and disables custom
   budget features. Standard LSP features (code lens, diagnostics, hover)
@@ -574,8 +574,8 @@ nvim --headless -u tests/minimal_init.lua
 ```
 
 Real-server integration tests use released server binaries. Download a
-PicoLSP `0.6.0` binary from the
-[`v0.6.0` release](https://github.com/asimmons91/picolsp/releases/tag/v0.6.0)
+PicoLSP `0.7.0` binary from the
+[`v0.7.0` release](https://github.com/asimmons91/picolsp/releases/tag/v0.7.0)
 and a `0.4.0` binary from the
 [`v0.4.0` release](https://github.com/asimmons91/picolsp/releases/tag/v0.4.0),
 then point the test environment at them (integration tests are skipped when
